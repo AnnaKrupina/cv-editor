@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CV"><meta name="theme-color" content="#0b3d91">
+<title>Редактор CV</title>
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no">
+<style>:root{--bg:#f1f3f6;--card:#fff;--ink:#16202e;--mut:#586476;--line:#d5dbe4;--acc:#0b3d91;--accink:#fff;--soft:#e4eaf4;--bad:#a92020;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#11151b;--card:#1b212a;--ink:#e9edf3;--mut:#a3afbf;--line:#343d4a;--acc:#9dbdf8;--accink:#0d1a30;--soft:#28344a;--bad:#ff9a92}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+body.lock{overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.3;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+button.plain{border-color:transparent;background:none}button.danger{color:var(--bad)}
+button.icon{flex:none;width:40px;padding:0;border-color:transparent;background:none;color:var(--mut);font-size:19px}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left));display:flex;gap:12px;align-items:center}
+#version{min-width:0;flex:1}select{width:100%;max-width:340px;min-height:44px;font-weight:600;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+#status{font-size:12.5px;line-height:1.25;color:var(--mut);max-width:125px;text-align:right}#status.bad{color:var(--bad);font-weight:700}
+#tabs{position:fixed;z-index:5;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:4px 6px calc(4px + env(safe-area-inset-bottom))}
+#tabs button{flex:1;white-space:nowrap;border:0;background:none;color:var(--mut);padding:8px 2px}#tabs button[aria-current]{color:var(--acc);font-weight:700;background:var(--soft)}
+main{max-width:720px;margin:0 auto;padding:12px 12px calc(120px + env(safe-area-inset-bottom));display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px}.card.off .head{color:var(--mut)}.pad{padding:14px;display:grid;gap:12px}
+h2{font-size:17px;margin:0}.note{margin:0;color:var(--mut);font-size:14.5px}
+.row{display:flex;align-items:center;padding:2px 4px}.head{flex:1;min-width:0;display:flex;gap:8px;align-items:baseline;text-align:left;border:0;background:none;padding:10px 8px}
+.head small{color:var(--mut);margin-left:auto;white-space:nowrap}.tri{width:14px;color:var(--mut)}
+.body{padding:4px 14px 14px;display:grid;gap:12px}
+.item{display:flex;align-items:center;border-top:1px solid var(--line)}.item .open{flex:1;min-width:0;border:0;background:none;text-align:left;padding:10px 6px}
+.item .open span,.item .open small{display:block}.item small{color:var(--mut);font-size:13.5px}.item small.tag{color:var(--acc)}.item.off .open span{color:var(--mut)}
+.hit{display:flex;align-items:center;justify-content:center;width:40px;height:44px}input[type=checkbox]{width:21px;height:21px;margin:0;accent-color:var(--acc);flex:none}
+.add{justify-self:start}
+.field{display:grid;gap:5px;min-width:0;align-content:start}.lab{display:flex;justify-content:space-between;align-items:end;font-size:14px;color:var(--mut)}
+.fmt{display:flex;gap:4px}.fmt button{min-height:34px;width:42px;padding:0;color:var(--ink)}
+.field input:not([type=checkbox]),textarea{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}textarea{resize:none;overflow:hidden;display:block}
+::placeholder{color:var(--mut);opacity:.8}
+.check{display:flex;gap:10px;align-items:center;min-height:40px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px}.seg button{flex:1;min-width:0;min-height:40px;border:0;background:none;padding:4px 6px;font-size:15px}.seg [aria-pressed=true]{background:var(--acc);color:var(--accink);font-weight:600}
+.colors,.btns,.chips{display:flex;flex-wrap:wrap;gap:8px}.colors button{width:44px;padding:0;border:4px solid var(--card)}.colors [aria-pressed=true]{outline:3px solid var(--acc)}
+.chips [aria-pressed=true]{background:var(--soft);border-color:var(--acc);font-weight:600}
+.photorow{display:flex;gap:14px;flex-wrap:wrap}.photo{width:112px;height:140px;background:var(--bg);border-radius:6px;overflow:hidden}.photo img{width:100%;display:block}.grow{flex:1;min-width:190px;display:grid;gap:8px}.slide{display:grid;font-size:14px;color:var(--mut)}.slide input{width:100%;height:30px;accent-color:var(--acc)}
+.pdf{display:grid;gap:10px}.pdfbar{display:flex;justify-content:space-between;align-items:center;gap:12px}#pages{display:grid;gap:12px;min-height:200px}#pages canvas{width:100%;height:auto;background:#fff;border:1px solid var(--line)}
+#shade{position:fixed;inset:0;z-index:9;background:#0008}
+#sheet{position:fixed;z-index:10;left:0;right:0;bottom:0;max-width:680px;margin:0 auto;max-height:calc(100dvh - env(safe-area-inset-top) - 14px);overflow:auto;overscroll-behavior:contain;background:var(--card);border-radius:18px 18px 0 0;padding:0 16px calc(24px + env(safe-area-inset-bottom));display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.sheethead{position:sticky;top:0;z-index:1;background:var(--card);display:flex;justify-content:space-between;align-items:center;padding:12px 0 8px;font-size:18px}
+#toast{position:fixed;z-index:20;left:12px;right:12px;bottom:calc(74px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:50px}#toast button{background:none;border-color:currentColor;flex:none}
+#side{min-width:0}
+@media(min-width:1000px){
+#tabs{position:static;border:0;padding:0;gap:4px;order:1}#tabs button{padding:8px 16px}#version{order:0;flex:none;width:270px}#status{order:2;margin-left:auto;max-width:none}
+#frame{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;max-width:1500px;margin:0 auto;align-items:start}main{margin:0;max-width:none;padding-bottom:60px}
+#side{position:sticky;top:61px;height:calc(100dvh - 61px);overflow:auto;padding:12px}#toast{bottom:20px}
+#sheet{bottom:auto;top:5dvh;max-height:90dvh;border-radius:18px}}
+@media(prefers-reduced-motion:no-preference){#sheet{animation:up .16s ease-out}@keyframes up{from{transform:translateY(16px);opacity:.5}}}
+</style>
+</head>
+<body>
+<header><div id="version"></div><nav id="tabs" aria-label="Разделы"></nav><div id="status" role="status"></div></header>
+<div id="frame"><main id="main"></main><aside id="side" aria-label="Предпросмотр PDF" hidden></aside></div>
+<div id="shade" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheettitle" hidden></div>
+<div id="toast" role="alert" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

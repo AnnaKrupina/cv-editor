@@ -1,0 +1,131 @@
+// Data model, storage-independent logic: defaults, reading values, three-way merge.
+
+export const TYPES = ['experience', 'skills', 'projects', 'education', 'languages', 'certificates', 'development', 'interests', 'other'];
+
+export const TYPE_UI = {
+  experience: ['Опыт работы', 'Должность', 'Компания'],
+  skills: ['Навыки', 'Группа навыков (можно пусто)', null],
+  projects: ['Проекты', 'Название', 'Организация'],
+  education: ['Образование', 'Степень, направление', 'Учебное заведение'],
+  languages: ['Языки', 'Язык', null],
+  certificates: ['Сертификаты', 'Название', 'Кто выдал'],
+  development: ['Курсы и развитие', 'Название', 'Организация'],
+  interests: ['Интересы', 'Заголовок (можно пусто)', null],
+  other: ['Другое', 'Заголовок (можно пусто)', 'Организация'],
+};
+
+export const SECTION_TITLES = {
+  pl: { summary: 'Podsumowanie', experience: 'Doświadczenie', skills: 'Umiejętności', projects: 'Projekty', education: 'Wykształcenie', languages: 'Języki', certificates: 'Certyfikaty', development: 'Rozwój zawodowy', interests: 'Zainteresowania', other: 'Inne' },
+  en: { summary: 'Summary', experience: 'Experience', skills: 'Skills', projects: 'Projects', education: 'Education', languages: 'Languages', certificates: 'Certificates', development: 'Professional Development', interests: 'Interests', other: 'Other' },
+};
+
+export const RODO = {
+  pl: 'Wyrażam zgodę na przetwarzanie moich danych osobowych przez {firma} w celu prowadzenia rekrutacji na aplikowane przeze mnie stanowisko.',
+  en: 'I consent to the processing of my personal data by {firma} for the purpose of recruitment for the position I am applying for.',
+};
+
+export const HAS_DATES = new Set(['experience', 'projects', 'education', 'certificates', 'development', 'other']);
+export const HAS_PLACE = new Set(['experience', 'projects', 'education', 'development', 'other']);
+
+const POLAND = ['summary', 'experience', 'skills', 'projects', 'education', 'languages', 'certificates', 'development', 'interests', 'other'];
+const FELLOW = ['summary', 'projects', 'experience', 'skills', 'education', 'languages', 'certificates', 'development', 'interests', 'other'];
+
+export function newVersion(name, lang, order = POLAND, poland = true) {
+  return {
+    name, lang, headline: '', summary: '', company: '', photo: poland, rodo: poland, rodoText: RODO[lang],
+    color: '#002e73', size: 'normal', sections: [...order], off: {}, titles: {}, show: {}, order: {}, over: {},
+  };
+}
+
+export function initialState() {
+  return {
+    v: 1,
+    profile: { name: '', email: '', phone: '', city: '', links: '' },
+    photo: null,
+    items: {},
+    versions: {
+      pl: newVersion('Польша PL', 'pl'),
+      plen: newVersion('Польша EN', 'en'),
+      fel: newVersion('Фелоушипы', 'en', FELLOW, false),
+    },
+    versionOrder: ['pl', 'plen', 'fel'],
+  };
+}
+
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+export const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+
+export function newItem(type) {
+  return { type, title: { pl: '', en: '' }, org: { pl: '', en: '' }, place: { pl: '', en: '' }, text: { pl: '', en: '' }, link: '', start: '', end: '', now: false, made: Date.now() };
+}
+
+export const other = (lang) => (lang === 'pl' ? 'en' : 'pl');
+
+/** Value of a text field in a version: version-only text, then its language, then the other language. */
+export function value(item, id, ver, field) {
+  const o = ver.over[id];
+  if (o && o[field] !== undefined) return o[field];
+  return item[field][ver.lang] || item[field][other(ver.lang)] || '';
+}
+
+/** True when the version would print text written in the other language. */
+export function wrongLang(item, id, ver) {
+  return ['title', 'text'].some((f) => !(ver.over[id] && ver.over[id][f] !== undefined) && !item[f][ver.lang].trim() && item[f][other(ver.lang)].trim());
+}
+
+/** Item ids of a type in the version's order; items it does not list yet go last. */
+export function orderedItems(state, ver, type) {
+  const all = Object.keys(state.items).filter((id) => state.items[id].type === type).sort((a, b) => state.items[a].made - state.items[b].made);
+  const listed = (ver.order[type] || []).filter((id) => all.includes(id));
+  return [...listed, ...all.filter((id) => !listed.includes(id))];
+}
+
+export function isState(x) {
+  return !!x && x.v === 1 && typeof x.items === 'object' && typeof x.versions === 'object' && Array.isArray(x.versionOrder) && x.versionOrder.some((id) => x.versions[id]) && typeof x.profile === 'object';
+}
+
+export function equal(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => equal(a[k], b[k]));
+}
+
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+
+/**
+ * Three-way merge of base, local and remote. Edits to different fields are both kept.
+ * When the same field changed on both sides the local value wins and its path is added to
+ * `conflicts`; an edit always wins over a deletion.
+ */
+export function merge(base, local, remote, conflicts = [], path = '') {
+  if (equal(local, remote)) return clone(local);
+  if (equal(base, local)) return clone(remote);
+  if (equal(base, remote)) return clone(local);
+  if (local === undefined) return clone(remote);
+  if (remote === undefined) return clone(local);
+  if (Array.isArray(local) && Array.isArray(remote)) {
+    const b = Array.isArray(base) ? base : [];
+    const kept = local.filter((x) => remote.includes(x) || !b.includes(x));
+    return [...kept, ...remote.filter((x) => !local.includes(x) && !b.includes(x))];
+  }
+  // A photo is one thing: mixing the picture of one device with the crop of another makes no sense.
+  if (isObj(local) && isObj(remote) && path !== '/photo') {
+    const out = {};
+    for (const k of new Set([...Object.keys(remote), ...Object.keys(local)])) {
+      const m = merge(isObj(base) ? base[k] : undefined, local[k], remote[k], conflicts, path + '/' + k);
+      if (m !== undefined) out[k] = m;
+    }
+    return out;
+  }
+  conflicts.push(path);
+  return clone(local);
+}
+
+/** Merge can leave a version listed but gone, or present but unlisted. */
+export function repair(s) {
+  s.versionOrder = s.versionOrder.filter((id) => s.versions[id]);
+  for (const id of Object.keys(s.versions)) if (!s.versionOrder.includes(id)) s.versionOrder.push(id);
+  if (!s.versionOrder.length) { s.versions.pl = newVersion('Польша PL', 'pl'); s.versionOrder = ['pl']; }
+  return s;
+}
