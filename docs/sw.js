@@ -1,5 +1,5 @@
 // Everything the editor needs is stored at install time, so it opens with no network.
-const BUILD = 'c192e82ee0b4', CACHE = 'cv-editor-3-' + BUILD;
+const BUILD = 'd346532231ba', CACHE = 'cv-editor-3-' + BUILD;
 const SELF_UPDATING = /^cv-editor-3-/; // pages from these caches move to a new version by themselves, when nothing is being typed
 const FILES = ['./', 'app.js?v=' + BUILD, 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
