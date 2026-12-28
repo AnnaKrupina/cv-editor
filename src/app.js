@@ -1044,8 +1044,8 @@ async function openLink() {
     if (old) await snapshot(old, 'Before the CV from the link');
     const next = { ...clone(cv), photo: cv.photo || S?.photo || null };
     S = next;
-    if (!await save(S)) return 'This browser does not keep data, so edits will be gone when you close it.'; // the address keeps the CV
-    local.set('origin', cv); local.set('linked', cv);
+    if (!await save(S, cv)) return 'This browser does not keep data, so edits will be gone when you close it.'; // the address keeps the CV
+    local.set('linked', cv);
     clean();
     if (old && ask) { linked = old; return 'Your CV is open. What was here before is in History.'; }
     return null;

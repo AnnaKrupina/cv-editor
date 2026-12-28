@@ -24,29 +24,36 @@ const put = (k, v) => idb('readwrite', (s) => s.put(v, k));
 
 export const local = {
   get(k) { try { return JSON.parse(localStorage.getItem(LS + k)); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(LS + k, JSON.stringify(v)); return true; } catch { return false; } },
-  del(k) { try { localStorage.removeItem(LS + k); } catch { /* storage unavailable */ } },
+  set(k, v) { if (TWICE.includes(k)) put('ls:' + k, v).catch(() => {}); try { localStorage.setItem(LS + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { if (TWICE.includes(k)) idb('readwrite', (s) => s.delete('ls:' + k)).catch(() => {}); try { localStorage.removeItem(LS + k); } catch { /* storage unavailable */ } },
 };
+// Where this CV came from and what it is connected to is kept twice, like the CV: Safari writes localStorage late, and a page
+// closed at once would lose it. Without it, edits made here could not be told from old text when the repository comes in.
+const TWICE = ['sync', 'base', 'origin', 'linked', 'nofel', 'alone'];
 export const STATE_KEY = LS + 'state';
 
 export async function load() {
-  // The connection is kept twice as well: Safari writes localStorage late, and a page closed at once would lose it.
-  try {
-    const cfg = local.get('sync');
-    if (cfg) await put('sync', cfg); else { const kept = await get('sync'); if (kept) local.set('sync', kept); }
-  } catch { /* only one copy available */ }
   const a = local.get('state');
   let b = null;
   try { b = await get('state'); } catch { /* only one copy available */ }
   const ok = [a, b].filter((x) => x && isState(x.state)).sort((x, y) => y.at - x.at);
+  // The notes that belong to the copy taken; one that is missing comes from the other place.
+  for (const k of TWICE) {
+    try {
+      const there = await get('ls:' + k), here = local.get(k);
+      if (there !== undefined && (here === null || (ok[0] === b && ok[0] !== a && !equal(there, here)))) localStorage.setItem(LS + k, JSON.stringify(there));
+      else if (there === undefined && here !== null) await put('ls:' + k, here);
+    } catch { /* only one copy available */ }
+  }
   return ok[0] ? ok[0].state : null;
 }
 
-/** Writes both copies. Returns false only if neither could be written. */
-export async function save(state) {
+/** Writes both copies. Returns false only if neither could be written. `origin`: the CV this one starts from, written in the same step. */
+export async function save(state, origin) {
   const rec = { at: Date.now(), state };
   const a = local.set('state', rec);
-  try { await put('state', clone(rec)); return true; } catch { return a; }
+  if (origin) { try { localStorage.setItem(LS + 'origin', JSON.stringify(origin)); } catch { /* the other copy has it */ } }
+  try { await idb('readwrite', (s) => { if (origin) s.put(clone(origin), 'ls:origin'); return s.put(clone(rec), 'state'); }); return true; } catch { return a; }
 }
 
 export async function history() { try { return (await get('history')) || []; } catch { return []; } }
@@ -89,12 +96,12 @@ export async function connect(token, repo) {
   if ((await r.json()).private !== true) throw new SyncError('This repository is public, so your CV was not sent. Make it private first.');
   if (local.get('sync')?.repo !== cfg.repo) local.del('base');
   local.set('sync', cfg);
-  try { await put('sync', cfg); } catch { /* kept once */ }
+  try { await put('ls:sync', cfg); } catch { /* kept once */ }
   return cfg;
 }
 export async function disconnect() {
   local.del('sync'); local.del('base');
-  try { await idb('readwrite', (s) => s.delete('sync')); } catch { /* it was kept once */ }
+  try { await idb('readwrite', (s) => s.delete('ls:sync')); } catch { /* it was kept once */ }
 }
 
 const FILE = '/contents/cv.json';
@@ -137,13 +144,13 @@ export async function sync(current, apply) {
     const mine = clone(current());
     let next = mine;
     if (remote) {
-      const since = local.get('base') || local.get('origin');
-      if (since) next = repair(merge(since, mine, remote, conflicts));
+      const since = local.get('base') || local.get('origin') || local.get('linked'), none = !hasEntries(mine) && hasEntries(remote);
+      if (since && !none) next = repair(merge(since, mine, remote, conflicts));
       // First time here, and nothing says where this device's text comes from: the CV in the repository leads.
       // A device with only a name or a phone number takes it whole; entries typed here are added to it.
-      else if (!hasEntries(mine) && hasEntries(remote)) next = repair({ ...clone(remote), photo: remote.photo || mine.photo });
+      else if (none) next = repair({ ...clone(remote), photo: remote.photo || mine.photo });
       else next = repair(merge(initialState(), remote, mine, conflicts));
-      if (!since && !equal(next, mine)) await snapshot(mine, 'Before connecting');
+      if ((!since || none) && !equal(next, mine)) await snapshot(mine, 'Before connecting');
       if (conflicts.length) await snapshot(remote, 'Other device, before merging');
       if (!equal(next, mine)) { if (Date.now() - lastSnap > 10 * 60e3) { lastSnap = Date.now(); await snapshot(mine, 'Before sync'); } await apply(next, mine); }
     }
