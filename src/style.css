@@ -33,14 +33,15 @@ header{grid-area:1/1;display:flex;align-items:center;gap:4px;background:#fff;bor
 .h{font-size:19pt;line-height:1.150;font-weight:700;color:var(--ink)}.side .h{font-size:16pt;color:var(--on)}
 .sec+.sec{margin-top:calc(var(--u)*20)}.mh{margin-bottom:calc(var(--u)*9)}.side .sec+.sec{margin-top:calc(8pt + var(--u)*17)}.side .mh{margin-bottom:calc(var(--u)*5)}
 .t{font-weight:700;color:var(--ink);font-size:calc(var(--fs)*1.180);line-height:1.250}.side .t{font-weight:600;font-size:calc(var(--fs)*1.080);line-height:inherit;color:var(--on)}.side .languages .t{font-weight:400;font-size:inherit}
-.meta{display:flex;flex-wrap:wrap;column-gap:10pt;color:#5a5f6b;font-size:calc(var(--fs)*.950)}.side .meta{display:block;font-size:inherit;color:var(--onmut)}.orgline{display:flex;gap:8pt}.place:empty,.none{display:none}
+.meta{display:flex;flex-wrap:wrap;column-gap:.62em;color:#5a5f6b;font-size:calc(var(--fs)*.950)}.side .meta{display:block;font-size:inherit;color:var(--onmut)}.orgline{display:flex;gap:.62em}.place:empty,.none{display:none}
 .rows .val{white-space:nowrap}
 .inmain .entry+.entry{margin-top:calc(2.500pt + var(--u)*10.500)}.inside .entry+.entry{margin-top:calc(var(--u)*7)}.inmain .items .rich{margin-top:calc(var(--u)*2)}
 .rich{margin:0;padding:0;list-style:none}.rich li{position:relative}.rich li::marker{content:""}.rich li+li{margin-top:calc(var(--u)*2.500)}.side .rich li+li{margin-top:0}
 .dots li:not(:only-child){padding-left:.9em}.dots li:not(:only-child)::after{content:"";position:absolute;left:.1em;top:.58em;width:.24em;height:.24em;border-radius:50%;background:currentColor}
 #paper .rich{text-wrap:pretty}
-.languages .entry{display:flex;align-items:baseline;gap:6pt}.languages .t{min-width:52pt}.inside .languages .entry+.entry{margin-top:0}/* year and issuer of a certificate share a line */
-.side .certificates .meta{display:flex;column-gap:8pt}.side .languages .val{color:var(--onmut)}
+/* name and level stay close: with a wide gap many programs read them as two columns */
+.languages .entry{display:flex;align-items:baseline;gap:.6em}.inside .languages .entry+.entry{margin-top:0}/* year and issuer of a certificate share a line */
+.side .certificates .meta{display:flex;column-gap:.55em}.side .languages .val{color:var(--onmut)}
 .clause{position:absolute;left:222pt;width:353pt;bottom:20pt;font-size:8pt;line-height:1.300;color:#666a75}
 .limit{display:none}.long .limit{display:block;position:absolute;left:0;right:0;top:var(--end);border-top:2px dashed var(--bad);color:var(--bad);font-size:11px;padding:2px 12px;text-align:right;z-index:3}
 .over{box-shadow:0 0 0 4px var(--badsoft);background:var(--badsoft)}.side .over,.side .over *{color:#8c1a11!important}

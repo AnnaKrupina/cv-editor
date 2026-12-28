@@ -312,7 +312,7 @@ function clause(v) {
   return tie((c ? v.rodoText.replaceAll('{firma}', c) : v.rodoText.replace(/ (przez|by) \{firma\}/g, '').replaceAll('{firma}', '')).trim());
 }
 const url = (s) => (/^[a-z]+:/i.test(s.trim()) ? s.trim() : 'https://' + s.trim());
-const bare = (s) => s.trim().replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+const bare = (s) => s.trim().replace(/^https?:\/\/(www\.)?/, '').replace(/([^-])\/$/, '$1'); // an address ending in a hyphen keeps its slash, or the next line is read as its continuation
 const phone = (s) => { const d = s.replace(/[^\d+]/g, ''), m = d.match(/^(?:\+?48)?(\d{3})(\d{3})(\d{3})$/); return m ? (d.length > 9 ? '+48 ' : '') + m.slice(1).join(' ') : s.trim(); };
 const nb = (s) => s.replace(/ /g, '\u00a0');
 const secTitle = (sec) => (ver().titles[sec] || '').trim() || SECTION_TITLES[ver().lang][sec];
