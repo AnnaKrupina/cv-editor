@@ -118,7 +118,7 @@ export async function sync(current, apply) {
     const mine = clone(current());
     let next = mine;
     if (remote) {
-      next = repair(merge(local.get('base') || initialState(), mine, remote, conflicts));
+      next = repair(merge(local.get('base') || local.get('origin') || initialState(), mine, remote, conflicts));
       if (conflicts.length) await snapshot(remote, 'Other device, before merging');
       if (!equal(next, mine)) { if (Date.now() - lastSnap > 10 * 60e3) { lastSnap = Date.now(); await snapshot(mine, 'Before sync'); } await apply(next, mine); }
     }

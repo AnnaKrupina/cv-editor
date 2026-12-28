@@ -11,13 +11,20 @@
 </head>
 <body>
 <div id="app">
-<header><nav id="versions" aria-label="CV versions"></nav><div id="acts"><span id="status" role="status"></span><span id="count"></span><button type="button" id="undo" disabled>Undo</button><button type="button" id="more">Menu</button><button type="button" id="pdf" class="main">PDF</button></div></header>
-<main id="main"></main>
-<aside id="rail" aria-label="Tools"></aside>
-<section id="sheet" aria-labelledby="sheettitle" hidden></section>
-<section id="over" aria-label="Menu and PDF" hidden></section>
+<header>
+<nav id="versions" aria-label="CV versions"></nav>
+<div id="acts"><span id="status" role="status"></span><span id="count"></span><button type="button" id="undo" disabled>Undo</button><button type="button" id="menu">Menu</button><button type="button" id="look">See page</button><button type="button" id="back">Back</button><button type="button" id="pdf" class="main">PDF</button></div>
+</header>
+<aside id="outline" aria-label="Contents"></aside>
+<main id="stage"><div id="desk"></div></main>
+<section id="edit" aria-labelledby="edittitle" hidden></section>
+<div id="veil" hidden></div>
+<section id="over" aria-label="Menu" hidden></section>
 </div>
+<div id="pop" role="dialog" aria-label="Details" hidden></div>
+<div id="format" hidden></div>
 <div id="toast" role="alert" hidden></div>
+<!--SEED-->
 <!--SCRIPT-->
 </body>
 </html>

@@ -15,13 +15,13 @@ export const TYPE_UI = {
 };
 
 export const SECTION_TITLES = {
-  pl: { summary: 'Podsumowanie', experience: 'Doświadczenie', skills: 'Umiejętności', projects: 'Projekty', education: 'Wykształcenie', languages: 'Języki', certificates: 'Certyfikaty', development: 'Rozwój zawodowy', interests: 'Zainteresowania', other: 'Inne' },
-  en: { summary: 'Summary', experience: 'Experience', skills: 'Skills', projects: 'Projects', education: 'Education', languages: 'Languages', certificates: 'Certificates', development: 'Professional Development', interests: 'Interests', other: 'Other' },
+  pl: { summary: 'Profil', experience: 'Doświadczenie', skills: 'Umiejętności', projects: 'Projekty', education: 'Wykształcenie', languages: 'Języki', certificates: 'Certyfikaty', development: 'Rozwój zawodowy', interests: 'Zainteresowania', other: 'Inne' },
+  en: { summary: 'Profile', experience: 'Experience', skills: 'Skills', projects: 'Projects', education: 'Education', languages: 'Languages', certificates: 'Certificates', development: 'Professional Development', interests: 'Interests', other: 'Other' },
 };
 
 export const RODO = {
-  pl: 'Wyrażam zgodę na przetwarzanie moich danych osobowych przez {firma} w celu prowadzenia rekrutacji na aplikowane przeze mnie stanowisko.',
-  en: 'I consent to the processing of my personal data by {firma} for the purpose of recruitment for the position I am applying for.',
+  pl: 'Wyrażam zgodę na przetwarzanie moich danych osobowych dla potrzeb niezbędnych do realizacji procesu rekrutacji zgodnie z Rozporządzeniem Parlamentu Europejskiego i Rady (UE) 2016/679 z dnia 27 kwietnia 2016 r. w sprawie ochrony osób fizycznych w związku z przetwarzaniem danych osobowych i w sprawie swobodnego przepływu takich danych oraz uchylenia dyrektywy 95/46/WE (RODO).',
+  en: 'I consent to the processing of my personal data for the purposes necessary to carry out the recruitment process, in accordance with Regulation (EU) 2016/679 of the European Parliament and of the Council of 27 April 2016 (GDPR).',
 };
 
 export const HAS_DATES = new Set(['experience', 'projects', 'education', 'certificates', 'development', 'other']);
@@ -33,7 +33,7 @@ const FELLOW = ['summary', 'projects', 'experience', 'skills', 'education', 'lan
 export function newVersion(name, lang, order = POLAND, poland = true) {
   return {
     name, lang, headline: '', summary: '', company: '', photo: poland, rodo: poland, rodoText: RODO[lang],
-    color: '#002e73', size: 'normal', sections: [...order], off: {}, titles: {}, show: {}, order: {}, over: {},
+    onePage: poland, sections: [...order], off: {}, titles: {}, show: {}, order: {}, over: {},
   };
 }
 
@@ -127,7 +127,10 @@ const OLD_NAMES = { 'Польша PL': 'Poland PL', 'Польша EN': 'Poland E
 
 /** Merge can leave a version listed but gone, or present but unlisted. */
 export function repair(s) {
-  for (const v of Object.values(s.versions)) v.name = OLD_NAMES[v.name] || v.name;
+  for (const v of Object.values(s.versions)) {
+    v.name = OLD_NAMES[v.name] || v.name;
+    v.onePage ??= !!v.rodo; // CVs for the Polish market are always exactly one page
+  }
   s.versionOrder = s.versionOrder.filter((id) => s.versions[id]);
   for (const id of Object.keys(s.versions)) if (!s.versionOrder.includes(id)) s.versionOrder.push(id);
   if (!s.versionOrder.length) { s.versions.pl = newVersion('Poland PL', 'pl'); s.versionOrder = ['pl']; }
