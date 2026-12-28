@@ -1,5 +1,5 @@
 // Saving on the device (two copies), history of snapshots, and sync with a private GitHub repo.
-import { clone, equal, initialState, isState, merge, repair } from './model.js';
+import { clone, equal, hasEntries, initialState, isState, merge, repair } from './model.js';
 
 const LS = 'cv-editor:';
 let dbp;
@@ -127,7 +127,13 @@ export async function sync(current, apply) {
     const mine = clone(current());
     let next = mine;
     if (remote) {
-      next = repair(merge(local.get('base') || local.get('origin') || initialState(), mine, remote, conflicts));
+      const since = local.get('base') || local.get('origin');
+      if (since) next = repair(merge(since, mine, remote, conflicts));
+      // First time here, and nothing says where this device's text comes from: the CV in the repository leads.
+      // A device with only a name or a phone number takes it whole; entries typed here are added to it.
+      else if (!hasEntries(mine) && hasEntries(remote)) next = repair({ ...clone(remote), photo: remote.photo || mine.photo });
+      else next = repair(merge(initialState(), remote, mine, conflicts));
+      if (!since && !equal(next, mine)) await snapshot(mine, 'Before connecting');
       if (conflicts.length) await snapshot(remote, 'Other device, before merging');
       if (!equal(next, mine)) { if (Date.now() - lastSnap > 10 * 60e3) { lastSnap = Date.now(); await snapshot(mine, 'Before sync'); } await apply(next, mine); }
     }

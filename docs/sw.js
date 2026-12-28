@@ -1,5 +1,5 @@
 // Everything the editor needs is stored at install time, so it opens with no network.
-const CACHE = 'cv-editor-2-4b4d57824165';
+const CACHE = 'cv-editor-2-662328ff189b';
 const OLD = /^cv-editor-(?!2-)/; // caches of editors that could not open a link with a CV in it
 const FILES = ['./', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

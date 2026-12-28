@@ -30,12 +30,11 @@ export const HAS_DATES = new Set(['experience', 'projects', 'education', 'certif
 export const HAS_PLACE = new Set(['experience', 'projects', 'education', 'development', 'other']);
 
 const POLAND = ['summary', 'experience', 'skills', 'projects', 'education', 'languages', 'certificates', 'development', 'interests', 'other'];
-const FELLOW = ['summary', 'projects', 'experience', 'skills', 'education', 'languages', 'certificates', 'development', 'interests', 'other'];
 
-export function newVersion(name, lang, order = POLAND, poland = true) {
+export function newVersion(name, lang) {
   return {
-    name, lang, headline: '', summary: '', company: '', photo: poland, rodo: poland, rodoText: RODO[lang],
-    onePage: poland, sections: [...order], off: {}, titles: {}, show: {}, order: {}, over: {},
+    name, lang, headline: '', summary: '', company: '', photo: true, rodo: true, rodoText: RODO[lang],
+    onePage: true, sections: [...POLAND], off: {}, titles: {}, show: {}, order: {}, over: {},
   };
 }
 
@@ -49,9 +48,8 @@ export function initialState() {
     versions: {
       pl: newVersion('Poland PL', 'pl'),
       plen: newVersion('Poland EN', 'en'),
-      fel: newVersion('Fellowships', 'en', FELLOW, false),
     },
-    versionOrder: ['pl', 'plen', 'fel'],
+    versionOrder: ['pl', 'plen'],
   };
 }
 
@@ -133,6 +131,9 @@ export function repair(s) {
   for (const v of Object.values(s.versions)) {
     v.name = OLD_NAMES[v.name] || v.name;
     delete v.joined; // one list of jobs and projects, tried and dropped
+    const c = (v.company || '').trim(); // was a field of its own; the version's name does its work now
+    if (c) { v.rodoText = v.rodoText.replaceAll('{firma}', c); if (!v.name.includes(c)) v.name = `${v.name} ${c}`.trim(); }
+    v.company = '';
     v.onePage ??= !!v.rodo; // CVs for the Polish market are always exactly one page
   }
   s.colours ??= {};
@@ -151,3 +152,6 @@ export function assignDeep(target, src) {
   }
   return target;
 }
+
+/** Has the CV any entry with text, or only a name and contact details? */
+export const hasEntries = (s) => !!s && Object.values(s.items).some((i) => ['title', 'org', 'text'].some((f) => i[f].pl.trim() || i[f].en.trim()));

@@ -1,5 +1,5 @@
 import {
-  HAS_DATES, HAS_PLACE, RODO, SIDE, SECTION_TITLES, TYPES, TYPE_UI, assignDeep, clone, equal, initialState, isState, merge,
+  HAS_DATES, HAS_PLACE, RODO, SIDE, SECTION_TITLES, TYPES, TYPE_UI, assignDeep, clone, equal, hasEntries, initialState, isState, merge,
   newItem, orderedItems, other, repair, uid, value, wrongLang,
 } from './model.js';
 import { KeyError, STATE_KEY, SyncError, connect, history, load, local, save, snapshot, sync } from './store.js';
@@ -208,6 +208,12 @@ function touch() {
   stalePdf();
   scheduleSync(2000);
 }
+/** What a button does is a step of its own for Undo, however soon after typing it is pressed. */
+function seal() {
+  if (dirty) { settled = clone(S); if (undos.length) undos[undos.length - 1].after = settled; }
+  burst = 0;
+}
+document.addEventListener('click', (e) => { if (e.target.closest?.('button')) seal(); }, true);
 async function flush() {
   clearTimeout(saveTimer);
   if (!dirty) return;
@@ -308,10 +314,7 @@ function dates(item, lang) {
   const n = lang === 'pl' || ver().onePage, end = item.now ? (lang === 'pl' ? 'obecnie' : 'present') : oneDate(item.end, lang, n);
   return [oneDate(item.start, lang, n), end].filter(Boolean).join(' – ').replace(/ (?!–)/g, '\u00a0');
 }
-function clause(v) {
-  const c = v.company.trim();
-  return tie((c ? v.rodoText.replaceAll('{firma}', c) : v.rodoText.replace(/ (przez|by) \{firma\}/g, '').replaceAll('{firma}', '')).trim());
-}
+const clause = (v) => tie(v.rodoText.replace(/ (przez|by) \{firma\}/g, '').replaceAll('{firma}', '').trim());
 const url = (s) => (/^[a-z]+:/i.test(s.trim()) ? s.trim() : 'https://' + s.trim());
 const bare = (s) => s.trim().replace(/^https?:\/\/(www\.)?/, '').replace(/([^-])\/$/, '$1'); // an address ending in a hyphen keeps its slash, or the next line is read as its continuation
 const phone = (s) => { const d = s.replace(/[^\d+]/g, ''), m = d.match(/^(?:\+?48)?(\d{3})(\d{3})(\d{3})$/); return m ? (d.length > 9 ? '+48 ' : '') + m.slice(1).join(' ') : s.trim(); };
@@ -377,33 +380,37 @@ function section(sec, edit) {
     links.forEach((_, i) => rows.push([() => links[i], (x) => { links[i] = x; S.profile.links = links.filter((l) => l.trim()).join('\n'); }, 'Link', bare, url]));
     body = unit({ kind: 'contact' }, 'rows', 'entry', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined })));
   } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { remember('', 'summary'); ver().summary = x; }, 'Two or three sentences about you', 'para')));
-  else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))));
+  else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))), !shownIn(sec).length && h('button', { type: 'button', class: 'addhere', 'data-ui': true, onclick: (e) => { e.stopPropagation(); addTo(sec, wide.matches && e.currentTarget.getBoundingClientRect()); } }, '+ Add'));
   const head = unit({ kind: 'section', sec }, 'mh', 'heading', !side && sec !== 'contact' && h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec], 'h'));
   return h('section', { class: 'sec ' + (side || sec === 'contact' ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'contact' ? undefined : sec }, head, body);
 }
 /** Name and role. */
 function names(edit) {
-  const T = (get, set, ph, cls) => (edit ? plainText(get, set, ph, cls, { lang: ver().lang }) : h('div', { class: cls }, tie(get())));
+  const T = (get, set, ph, cls) => (edit ? plainText(get, set, ph, cls, { lang: ver().lang }) : h('div', { class: cls, 'data-ph': ph }, tie(get())));
   return h('div', { class: 'unit names', 'data-sel': 'head-', onfocusin: () => edit && select({ kind: 'head' }) }, T(() => S.profile.name, (x) => { S.profile.name = x; }, 'Full name', 'name'), T(() => ver().headline, (x) => { remember('', 'headline'); ver().headline = x; }, 'Role', 'role opt'));
 }
-const sideSecs = () => ['contact', ...ver().sections.filter((s) => SIDE.has(s) && isOn(s))];
-const mainSecs = () => [...(!ver().off.summary && (ver().summary.trim() || wide.matches) ? ['summary'] : []), ...ver().sections.filter((s) => s !== 'summary' && !SIDE.has(s) && isOn(s))];
+// A CV being started shows the usual sections before anything is in them. On screen only, never in the PDF.
+const USUAL = new Set(['experience', 'projects', 'education', 'skills', 'languages', 'certificates']);
+const waits = (sec) => USUAL.has(sec) && !ver().off[sec] && !shownIn(sec).length && TYPES.reduce((n, t) => n + shownIn(t).length, 0) < 6;
+const sideSecs = (print) => ['contact', ...ver().sections.filter((s) => SIDE.has(s) && (isOn(s) || (!print && waits(s))))];
+const mainSecs = (print) => [...(!ver().off.summary && (ver().summary.trim() || wide.matches) ? ['summary'] : []), ...ver().sections.filter((s) => s !== 'summary' && !SIDE.has(s) && (isOn(s) || (!print && waits(s))))];
 
 const paint = (e) => { for (const [k, v] of Object.entries(palette(S.colours))) e.style.setProperty(k, v); };
 
 /** Build the page from the data. On a laptop it is typed on directly; on a phone every part opens large. */
-function drawSheet() {
+function drawSheet(print) { // print: without what is on screen only
+  print = print === true;
   const v = ver(), edit = wide.matches, old = $('paper');
   hideTools();
   readyPhoto();
-  const foot = v.rodo && clause(v), pic = v.photo && S.photo;
-  const paper = h('article', { id: 'paper', lang: v.lang, class: 'cv' + (edit ? ' edit' : '') + (pic ? ' withphoto' : '') }, h('div', { class: 'back' }), h('div', { class: 'limit', 'data-ui': true }, 'End of the page'),
+  const foot = v.rodo && clause(v), pic = v.photo && S.photo, room = v.photo && !S.photo && !print, begun = print || S.profile.phone.trim() || S.profile.email.trim();
+  const paper = h('article', { id: 'paper', lang: v.lang, class: 'cv' + (edit ? ' edit' : '') + (pic || room ? ' withphoto' : '') + (begun ? '' : ' start') }, h('div', { class: 'back' }), h('div', { class: 'limit', 'data-ui': true }, 'End of the page'),
     h('div', { class: 'side' },
-      pic && h('div', { class: 'pic', onclick: (e) => { if (!wide.matches) return; e.stopPropagation(); openPop({ kind: 'photo' }, e.currentTarget.getBoundingClientRect()); } }, photoSrc && h('img', { src: photoSrc, alt: 'Photo' })),
-      sideSecs().map((s) => section(s, edit))),
-    h('div', { class: 'main' }, names(edit), mainSecs().map((s) => section(s, edit))),
+      pic && h('button', { type: 'button', class: 'pic', 'aria-label': 'Change photo', onclick: (e) => { e.stopPropagation(); openPop({ kind: 'photo' }, e.currentTarget.getBoundingClientRect()); } }, photoSrc && h('img', { src: photoSrc, alt: 'Photo' })),
+      room && h('button', { type: 'button', class: 'pic empty', 'data-ui': true, onclick: (e) => { e.stopPropagation(); pickPhoto(); } }, h('b', {}, '+'), 'Add photo'),
+      sideSecs(print).map((s) => section(s, edit))),
+    h('div', { class: 'main' }, names(edit), mainSecs(print).map((s) => section(s, edit))),
     foot && h('div', { class: 'clause', 'data-sel': 'rodo-', onclick: (e) => { if (edit) { e.stopPropagation(); openPop({ kind: 'rodo' }, e.currentTarget.getBoundingClientRect()); } } }, foot));
-  $('addphoto').hidden = !edit || !v.photo || !!S.photo;
   paint(paper);
   if (old) old.replaceWith(paper); else $('desk').prepend(paper);
   fitSheet();
@@ -455,8 +462,11 @@ const safe = (s) => s.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').re
 function pdfName() {
   const taken = new Set();
   for (const id of S.versionOrder) {
-    const v = S.versions[id], name = (...more) => ['CV', safe(S.profile.name), safe(v.company), ...more].filter(Boolean).join('_');
-    const lang = v.lang.toUpperCase(), role = safe(v.headline).split('_').reduce((a, w) => ((a + '_' + w).length > 40 ? a : a ? a + '_' + w : w), '');
+    const v = S.versions[id], lang = v.lang.toUpperCase();
+    // The version's name goes to the employer as part of the file name. The three it started with say nothing to them.
+    const own = /^(Poland PL|Poland EN|Fellowships)( \d+)?$/.test(v.name.trim()) ? '' : safe(v.name.trim().replace(/\s+(PL|EN)$/i, ''));
+    const name = (...more) => ['CV', safe(S.profile.name), own, ...more].filter(Boolean).join('_');
+    const role = safe(v.headline).split('_').reduce((a, w) => ((a + '_' + w).length > 40 ? a : a ? a + '_' + w : w), '');
     let file = name(lang);
     if (taken.has(file.toLowerCase())) file = name(role, lang);
     for (let i = 2, base = file; taken.has(file.toLowerCase()); i++) file = base + '_' + i;
@@ -485,10 +495,11 @@ async function deliver(blob, name) {
 }
 
 let ready = null; // a finished file waiting for a second tap, as phones allow sharing only right after a tap
-async function exportPdf(anyway) {
+async function exportPdf(anyway) { try { await toPdf(anyway); } finally { drawSheet(); } }
+async function toPdf(anyway) {
   if (ui.sel && wide.matches) { document.activeElement?.blur?.(); select(null); }
   await readyPhoto();
-  drawSheet();
+  drawSheet(true);
   if (fitted.over.length) { openOver('long'); return; }
   const paper = $('paper'), v = ver(), odd = missing([...paper.querySelectorAll('.side,.main,.clause')].map((e) => e.textContent).join(''));
   if (odd.length) { toast(`These characters cannot be printed: ${odd.slice(0, 5).join(' ')}. Replace them first.`); return; }
@@ -657,6 +668,10 @@ function details(sel) {
       btn('Delete from all versions', () => { removeItem(id); ui.sel = null; closePop(); touch(); render(); removed('Deleted from all versions.'); }, 'danger'),
     ];
   }
+  if (sel.kind === 'open') return openCard();
+  if (sel.kind === 'versions') return versionList();
+  if (sel.kind === 'version') return versionTools(sel.id);
+  if (sel.kind === 'new') return [nameField(S.versions[sel.id])];
   if (sel.kind === 'colours') return colourCard();
   if (sel.kind === 'photo') return [photoCard(), btn('Hide photo in this version', () => { v.photo = false; ui.zoom = null; closePop(); touch(); render(); })];
   if (sel.kind === 'add') return [btn('New entry', () => addItem(sel.sec), 'main'), h('div', { class: 'list' }, hiddenIn(sel.sec).map((id) => h('div', { class: 'item' }, h('span', { class: 'grow' }, itemName(id)), btn('Show', () => showItem(id)))))];
@@ -667,10 +682,11 @@ const nodes = (x) => [x].flat(9).filter((n) => n instanceof Node);
 /** Laptop: a small panel next to where it was opened. */
 function openPop(sel, at) {
   hideTools();
+  if (/^(version|new)$/.test(sel.kind) && !S.versions[sel.id]) { closePop(); return; } // taken back with Undo
   ui.pop = sel;
   const p = $('pop'), y = p.scrollTop;
   p.hidden = false;
-  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, sel.kind === 'item' ? itemName(sel.id) : sel.kind === 'photo' ? 'Photo' : sel.kind === 'colours' ? 'Colours' : sel.kind === 'add' ? secTitle(sel.sec) : 'Consent'), btn('Done', () => closePop())), ...nodes(details(sel)));
+  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, { photo: 'Photo', colours: 'Colours', versions: 'CV versions', version: 'CV version', new: 'New CV', open: 'Open a CV', rodo: 'Consent' }[sel.kind] || (sel.kind === 'item' ? itemName(sel.id) : secTitle(sel.sec))), btn('Done', () => closePop())), ...nodes(details(sel)));
   p.scrollTop = y;
   p.classList.toggle('clear', sel.kind === 'colours'); // the sheet stays in view while its colours change
   if (at) { p.dataset.x = at.left; p.dataset.y = at.bottom; }
@@ -714,7 +730,7 @@ function drawZoom() {
   const done = btn('Done', closeZoom, 'main done'), list = TYPES.includes(sec);
   box.className = 'cv edit big'; paint(box);
   let body;
-  if (sec === 'head') body = h('div', {}, names(true), ver().photo ? photoCard() : '');
+  if (sec === 'head') body = h('div', {}, names(true));
   else if (sec === 'rodo') body = h('div', { class: 'plain' }, h('h2', {}, 'Consent'), nodes(details({ kind: sec })));
   else {
     body = section(sec, true);
@@ -728,6 +744,20 @@ function drawZoom() {
   box.scrollTop = y;
 }
 
+async function setPhoto(f) {
+  const u = URL.createObjectURL(f), had = !!S.photo;
+  try {
+    const img = new Image(); img.src = u; await img.decode();
+    const k = Math.min(1, 1100 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); // a see-through PNG would turn black
+    g.drawImage(img, 0, 0, c.width, c.height);
+    seal();
+    S.photo = { src: c.toDataURL('image/jpeg', 0.85), zoom: 1, x: 0.5, y: 0.3 }; ver().photo = true;
+    touch(); render();
+    if (had) removed('Photo replaced.');
+  } catch { toast('This photo could not be opened. Try a JPG or PNG.'); } finally { URL.revokeObjectURL(u); }
+}
 function pickPhoto() {
   const pick = h('input', { type: 'file', accept: 'image/*', id: 'pick', hidden: true });
   $('pick')?.remove();
@@ -735,16 +765,7 @@ function pickPhoto() {
   pick.addEventListener('change', async () => {
     const f = pick.files[0];
     pick.remove();
-    if (!f) return;
-    const u = URL.createObjectURL(f);
-    try {
-      const img = new Image(); img.src = u; await img.decode();
-      const k = Math.min(1, 1100 / Math.max(img.width, img.height)), c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      S.photo = { src: c.toDataURL('image/jpeg', 0.85), zoom: 1, x: 0.5, y: 0.3 };
-      touch(); render();
-    } catch { toast('This photo could not be opened. Try a JPG or PNG.'); } finally { URL.revokeObjectURL(u); }
+    if (f) await setPhoto(f);
   });
   pick.click();
 }
@@ -767,21 +788,38 @@ function photoCard() {
 }
 
 /* ---------- menu, page view, "too long" ---------- */
-function versionTools() {
-  const v = ver();
+const nameField = (v) => { const f = field('Name', () => v.name, (x) => { v.name = x; bar(); }, { placeholder: 'Company or job' }); f.querySelector('input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) closePop(); }); return f; };
+function versionTools(id) {
+  const v = S.versions[id];
+  if (!v) return [];
   return [
-    field('Name', () => ver().name, (x) => { ver().name = x; bar(); }),
-    field('Company, for the file name', () => ver().company, (x) => { ver().company = x; }),
+    nameField(v),
     h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Language'), seg([['pl', 'Polish'], ['en', 'English']], v.lang, (l) => { if (l === v.lang) return; if (v.rodoText === RODO[v.lang]) v.rodoText = RODO[l]; v.lang = l; touch(); render(); }, 'Language')),
-    h('div', { class: 'btns' }, btn('Copy this version', copyVersion), S.versionOrder.length > 1 && btn('Delete it', () => { const id = ui.ver; delete S.versions[id]; S.versionOrder = S.versionOrder.filter((x) => x !== id); ui.ver = S.versionOrder[0]; ui.sel = null; ui.zoom = null; touch(); render(); removed('Version deleted.'); }, 'danger')),
+    h('div', { class: 'btns' }, btn('Duplicate', () => newCv(id)), S.versionOrder.length > 1 && btn('Delete', () => deleteVersion(id), 'danger')),
   ];
 }
-function copyVersion() {
-  const id = uid(), v = clone(ver());
-  v.name += ' copy';
+function versionList() {
+  return [h('div', { class: 'list' }, S.versionOrder.map((id) => h('div', { class: 'item' }, btn(verName(id), () => (id === ui.ver ? closePop() : setVersion(id)), 'grow row' + (id === ui.ver ? ' on' : ''), { 'aria-current': id === ui.ver ? 'true' : undefined }), btn('⋯', () => openPop({ kind: 'version', id }), 'dots', { 'aria-label': 'Options for ' + verName(id) })))),
+    btn('+ New CV', () => newCv(), 'main')];
+}
+/** A copy of a version, ready to be named. The versions already there do not change. */
+function newCv(from) {
+  if (!S.versions[from]) from = ui.ver;
+  dropEmpty(ui.sel);
+  const id = uid(), v = clone(S.versions[from]), base = v.name.trim().replace(/ \d+$/, ''), names = S.versionOrder.map(verName);
+  let n = 2; while (names.includes(`${base} ${n}`)) n++;
+  v.name = `${base} ${n}`.trim();
   S.versions[id] = v; S.versionOrder = [...S.versionOrder, id];
-  touch(); setVersion(id);
-  ui.over = 'menu'; render(); $('over').querySelector('input')?.select();
+  touch(); ui.over = null; setVersion(id);
+  const at = $('versions').querySelector('.on,.pick').getBoundingClientRect();
+  openPop({ kind: 'new', id }, at);
+  $('pop').querySelector('input').select();
+}
+function deleteVersion(id) {
+  const name = verName(id), i = S.versionOrder.indexOf(id);
+  delete S.versions[id]; S.versionOrder = S.versionOrder.filter((x) => x !== id);
+  if (ui.ver === id) { ui.ver = S.versionOrder[Math.max(0, i - 1)]; local.set('ver', ui.ver); ui.sel = null; ui.zoom = null; }
+  closePop(); touch(); render(); removed(`${name} deleted.`);
 }
 /** Connecting: a computer takes the key as text; a phone or tablet takes a photo of the code on a connected device. */
 async function join(token, repo) {
@@ -818,16 +856,6 @@ function devices(cfg, when) {
 }
 function menuScreen() {
   const cfg = local.get('sync');
-  const file = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', hidden: true });
-  file.addEventListener('change', async () => {
-    if (!file.files[0]) return;
-    let x = null;
-    try { x = JSON.parse(await file.files[0].text()); } catch { /* reported below */ }
-    if (!isState(x)) { toast('This is not a CV editor backup.'); return; }
-    await replaceState(x, 'Before loading a backup');
-    ui.over = null; render();
-    toast('Backup loaded. The previous state is in History.');
-  });
   const hist = h('div', {});
   if (ui.open.history) history().then((l) => hist.replaceChildren(...(l.length ? l.map((s) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, new Date(s.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })), h('small', {}, s.why)), btn('Restore', async () => { await replaceState(s.state, 'Before restoring'); ui.over = null; render(); toast('Restored.'); }))) : [h('p', { class: 'note' }, 'Nothing here yet.')])));
   const when = (k) => local.get(k) && new Date(local.get(k)).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -838,10 +866,9 @@ function menuScreen() {
     part('Sections', h('div', { class: 'btns' }, v.off.summary && btn('Show ' + SECTION_TITLES[v.lang].summary, () => { ui.over = null; showSection('summary'); }), !v.photo && btn('Show photo', () => { v.photo = true; ui.over = null; touch(); render(); }), !v.rodo && btn('Show consent', () => { v.rodo = true; ui.over = null; touch(); render(); }),
       gone.map((t) => btn((v.off[t] ? 'Show ' : 'Add ') + secTitle(t), () => { ui.over = null; if (v.off[t] && shownIn(t).length) showSection(t); else if (hiddenIn(t).length) { hiddenIn(t).forEach((id) => { v.show[id] = true; }); showSection(t); } else { addItem(t); } })))),
     part('Colours', h('div', { class: 'btns' }, btn('Change colours', () => { ui.over = null; render(); openPop({ kind: 'colours' }, { left: innerWidth, bottom: 60 }); $('stage').scrollTop = 0; }))),
-    part('This version', versionTools()),
     !bare && other,
     part('Backup', when('backup') && h('p', { class: 'note' }, 'Last saved ' + when('backup') + '.'),
-      h('div', { class: 'btns' }, btn('Save backup', async () => { if (await deliver(new Blob([JSON.stringify(S)], { type: 'application/json' }), 'cv-backup-' + new Date().toISOString().slice(0, 10) + '.json')) { local.set('backup', Date.now()); render(); } }), btn('Load backup', () => file.click())), file),
+      h('div', { class: 'btns' }, btn('Save backup', async () => { if (await deliver(new Blob([JSON.stringify(S)], { type: 'application/json' }), 'cv-backup-' + new Date().toISOString().slice(0, 10) + '.json')) { local.set('backup', Date.now()); render(); } }), btn('Open a CV', (e) => { const at = e.currentTarget.getBoundingClientRect(); ui.over = null; render(); openPop({ kind: 'open' }, at); }))),
     part('History', ui.open.history ? hist : h('div', { class: 'btns' }, btn('Show earlier versions', () => { ui.open.history = true; render(); }))),
   ];
 }
@@ -866,14 +893,23 @@ function drawOver() {
 
 /* ---------- frame ---------- */
 function setVersion(id) { dropEmpty(ui.sel); offer(); ui.ver = id; ui.zoom = null; ui.sel = null; closePop(); local.set('ver', id); render(); $('stage').scrollTop = 0; }
+const verName = (id) => S.versions[id].name.trim() || 'Untitled';
+/** Computer: a tab for each version. Phone: the current one, which opens the list. New CV stands beside them on both. */
 function bar() {
-  const list = S.versionOrder.map((id) => [id, S.versions[id].name || 'Untitled']);
-  if (wide.matches) { $('versions').replaceChildren(...list.map(([id, name]) => btn(name, () => setVersion(id), '', { 'aria-pressed': String(id === ui.ver) }))); return; }
-  const pick = h('select', { 'aria-label': 'CV version' }, list.map(([id, name]) => h('option', { value: id, selected: id === ui.ver }, name)));
-  pick.addEventListener('change', () => { pick.blur(); setVersion(pick.value); });
-  $('versions').replaceChildren(pick);
+  const now = h('button', { type: 'button', class: 'pick', 'aria-label': `CV version: ${verName(ui.ver)}`, onclick: (e) => openPop({ kind: 'versions' }, e.currentTarget.getBoundingClientRect()) }, h('span', {}, verName(ui.ver)));
+  const make = btn(h('span', {}, h('b', {}, '+'), h('i', {}, ' New CV')), newCv, 'newcv', { 'aria-label': 'New CV' });
+  if (!wide.matches) { $('versions').replaceChildren(now, make); return; }
+  const old = $('versions').querySelector('.tabs')?.scrollLeft || 0;
+  const tabs = h('div', { class: 'tabs' }, S.versionOrder.map((id) => { const on = id === ui.ver; return h('button', { type: 'button', class: on ? 'on' : '', 'aria-pressed': String(on), title: verName(id), onclick: (e) => (on ? openPop({ kind: 'version', id }, e.currentTarget.getBoundingClientRect()) : setVersion(id)) }, h('span', {}, verName(id))); }));
+  const all = btn(`All ${S.versionOrder.length}`, (e) => openPop({ kind: 'versions' }, e.currentTarget.getBoundingClientRect()), 'all');
+  $('versions').replaceChildren(tabs, all, make);
+  all.hidden = true; all.hidden = tabs.scrollWidth <= tabs.clientWidth + 1; // the list is offered only when the tabs do not fit
+  tabs.scrollLeft = old;
+  const t = tabs.querySelector('.on'), a = t.getBoundingClientRect(), b = tabs.getBoundingClientRect();
+  if (a.left < b.left) tabs.scrollLeft -= b.left - a.left; else if (a.right > b.right) tabs.scrollLeft += a.right - b.right;
 }
 function render() {
+  $('open').hidden = hasEntries(S);
   bar(); drawOver(); drawSheet(); drawZoom();
   if (ui.pop) openPop(ui.pop);
 }
@@ -882,6 +918,7 @@ function fit() {
   const vv = window.visualViewport, a = $('app');
   if (!vv || vv.scale > 1.05) return;
   a.style.top = vv.offsetTop + 'px'; a.style.height = vv.height + 'px';
+  document.documentElement.style.setProperty('--kb', Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + 'px'); // panels stand above the keyboard
 }
 /** Bold and italic appear above selected text. */
 function formatBar() {
@@ -898,8 +935,8 @@ const isEmpty = (s) => !s || (!Object.keys(s.items).length && !s.photo && !Objec
  * A link that carries a CV fills an empty editor. A CV with edits, or one that is synced, is never replaced:
  * the linked one goes to History. Opening the same link again changes nothing. Returns what to tell, if anything.
  */
-let linked = null; // a CV that came by a link and was only put in History
-const tellLink = (t) => t && toast(t, linked && 'Open it', async () => { await replaceState(linked, 'Before the CV from the link'); linked = null; }, 15000);
+let linked = null; // the other CV after a link was opened: the one from the link if it only went to History, else the one it replaced
+const tellLink = (t) => t && toast(t, linked && (/^Your CV is open/.test(t) ? 'Undo' : 'Open it'), async () => { await replaceState(linked, 'Before the CV from the link'); linked = null; }, 15000);
 async function openLink() {
   linked = null;
   const hash = location.hash;
@@ -907,19 +944,56 @@ async function openLink() {
   const clean = () => window.history.replaceState(null, '', location.pathname + location.search); // personal data does not stay in the address bar
   let cv;
   try { cv = fromHash(hash); if (!isState(cv)) throw 0; repair(cv); } catch { clean(); return 'The link is incomplete. Copy the whole link and open it again.'; }
-  const synced = !!local.get('sync'), origin = local.get('origin'), untouched = isEmpty(S) || (!!origin && equal(S, repair(origin)));
-  if (!synced && untouched) {
-    if (!isEmpty(S)) await snapshot(S, 'Before the CV from the link');
-    S = cv;
-    if (!await save(cv)) return 'This browser does not keep data, so edits will be gone when you close it.'; // the address keeps the CV
+  const origin = local.get('origin'), text = (s) => ({ ...s, photo: null }), untouched = !!S && !!origin && equal(text(S), text(repair(origin)));
+  // Nothing written yet, or nothing changed since it came: take the linked CV. A photo already added here stays.
+  if (!local.get('sync') && (!hasEntries(S) || untouched)) {
+    const old = isEmpty(S) ? null : clone(S), ask = !untouched;
+    if (old) await snapshot(old, 'Before the CV from the link');
+    const next = { ...clone(cv), photo: cv.photo || S?.photo || null };
+    S = next;
+    if (!await save(S)) return 'This browser does not keep data, so edits will be gone when you close it.'; // the address keeps the CV
     local.set('origin', cv); local.set('linked', cv);
-    clean(); return null;
+    clean();
+    if (old && ask) { linked = old; return 'Your CV is open. What was here before is in History.'; }
+    return null;
   }
   const known = equal(local.get('linked'), cv) || (!!origin && equal(repair(origin), cv));
   if (!known) { await snapshot(cv, 'CV from the link'); local.set('linked', cv); }
   clean();
   if (!known) linked = cv;
   return known ? null : 'Your CV here was kept. The one from the link is in History.';
+}
+
+/** The third version the editor used to start with goes, unless something was changed in it. */
+async function dropFellowships() {
+  const v = S?.versions.fel, was = local.get('origin')?.versions?.fel, blank = v && !v.headline && !v.summary && !Object.keys(v.show).length && !Object.keys(v.over).length;
+  if (!v || local.get('nofel') || S.versionOrder.length < 2 || !(blank || (was && equal(v, repair({ versions: { fel: was }, versionOrder: ['fel'] }).versions.fel)))) return;
+  if (!blank) await snapshot(S, 'With Fellowships');
+  delete S.versions.fel; S.versionOrder = S.versionOrder.filter((x) => x !== 'fel');
+  if (was) { const o = local.get('origin'); delete o.versions.fel; o.versionOrder = o.versionOrder.filter((x) => x !== 'fel'); local.set('origin', o); }
+  local.set('nofel', 1);
+  await save(S);
+}
+
+/** A CV from a backup file, a saved link, or the editor file that carries one. */
+function readCv(text) {
+  const link = text.match(/#cv=[\w-]+/), seed = text.match(/<script type="application\/json" id="seed">([\s\S]*?)<\/script>/);
+  try { const x = link ? fromHash(link[0]) : JSON.parse(seed ? seed[1] : text); return isState(x) ? x : null; } catch { return null; }
+}
+async function openCv(text) {
+  const x = readCv(text), first = !hasEntries(S);
+  if (!x) { toast('There is no CV in this. It takes a backup file or your whole CV link.'); return; }
+  if (!x.photo && first) x.photo = S.photo;
+  await replaceState(x, 'Before opening a CV');
+  if (first) local.set('origin', S);
+  closePop(); ui.over = null; render();
+  if (!first) toast('Opened. The CV that was here is in History.', 'Undo', undo);
+}
+function openCard() {
+  const file = h('input', { type: 'file', accept: '.json,.txt,.html,application/json,text/plain,text/html', hidden: true });
+  file.addEventListener('change', async () => { if (file.files[0]) await openCv(await file.files[0].text()); });
+  const link = field('Or paste your CV link', () => '', (x) => { if (x.trim()) openCv(x); }, { free: true, plain: true, placeholder: 'https://' });
+  return [btn('Choose a file', () => file.click(), 'main'), link, file];
 }
 
 async function start() {
@@ -941,6 +1015,7 @@ async function start() {
   }
   if (S) repair(S);
   const told = await openLink();
+  await dropFellowships();
   S ||= initialState();
   ui.ver = S.versions[local.get('ver')] ? local.get('ver') : S.versionOrder[0];
   settled = clone(S);
@@ -952,12 +1027,13 @@ async function start() {
     if (!hasCv(location.hash)) return;
     await flush();
     const before = S, said = await openLink();
+    await dropFellowships();
     if (S !== before) { settled = clone(S); undos.length = 0; $('undo').disabled = true; ui.sel = null; fixUi(); render(); }
     tellLink(said);
   });
   navigator.storage?.persist?.().catch(() => {});
   wide.addEventListener('change', () => { ui.sel = null; closePop(); ui.zoom = null; render(); });
-  addEventListener('resize', fitSheet);
+  addEventListener('resize', () => { fitSheet(); bar(); });
   addEventListener('pagehide', flush);
   document.addEventListener('selectionchange', formatBar);
   document.addEventListener('visibilitychange', () => {
@@ -969,10 +1045,16 @@ async function start() {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ') { e.preventDefault(); undo(); }
   });
   $('undo').addEventListener('click', undo);
+  $('open').addEventListener('click', (e) => openPop({ kind: 'open' }, e.currentTarget.getBoundingClientRect()));
   $('pdf').addEventListener('click', () => exportPdf());
   $('menu').addEventListener('click', () => openOver('menu'));
   $('long').addEventListener('click', () => openOver('long'));
-  $('addphoto').addEventListener('click', pickPhoto);
+  // A picture may also be dropped anywhere on the editor, or pasted.
+  const filesIn = (d) => !!d && [...d.types].includes('Files'), picture = (d) => [...d?.files || []].find((f) => /^image\//.test(f.type)), over = (on) => $('stage').classList.toggle('dropping', on);
+  addEventListener('dragover', (e) => { if (filesIn(e.dataTransfer)) { e.preventDefault(); over(true); } });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) over(false); });
+  addEventListener('drop', (e) => { over(false); if (!filesIn(e.dataTransfer)) return; e.preventDefault(); const f = picture(e.dataTransfer), other = e.dataTransfer.files[0]; if (f) setPhoto(f); else if (/\.(json|txt|html)$/i.test(other?.name)) other.text().then(openCv); else toast('This is not a picture.'); });
+  addEventListener('paste', (e) => { const f = picture(e.clipboardData); if (f && !e.clipboardData.getData('text/plain')) { e.preventDefault(); e.stopPropagation(); setPhoto(f); } }, true);
   $('veil').addEventListener('click', () => { ui.over = null; render(); });
   $('stage').addEventListener('click', (e) => { if (!wide.matches) tapped(e); else if (ui.sel && !e.target.closest('.unit,#tools')) select(null); });
   document.addEventListener('pointermove', track);
