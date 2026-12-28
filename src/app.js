@@ -5,6 +5,7 @@ import {
 import { KeyError, STATE_KEY, SyncError, connect, disconnect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
 import { makeWord } from './word.js';
+const WORD = false; // the Word file waits for Anna's look
 import { makeImage } from './image.js';
 import { fromHash, hasCv } from './link.js';
 import { pairText, qr, readPair } from './pair.js';
@@ -846,7 +847,7 @@ function details(sel) {
       btn('Delete from all versions', () => { removeItem(id); ui.sel = null; closePop(); touch(); render(); removed('Deleted from all versions.'); }, 'danger'),
     ];
   }
-  if (sel.kind === 'save') return [h('div', { class: 'saves' }, btn('PDF', () => download('pdf'), 'main'), btn('Word', () => download('docx')), btn('Picture', () => download('png')))];
+  if (sel.kind === 'save') return [h('div', { class: 'saves' }, btn('PDF', () => download('pdf'), 'main'), WORD && btn('Word', () => download('docx')), btn('Picture', () => download('png')))];
   if (sel.kind === 'open') return openCard();
   if (sel.kind === 'link') return linkCard(sel);
   if (sel.kind === 'versions') return versionList();

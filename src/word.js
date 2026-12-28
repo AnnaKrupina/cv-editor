@@ -4,6 +4,7 @@ import pako from 'pako';
 import { A4, FACES, bytes } from './pdf.js';
 
 const PT = 0.75, EMU = 12700;
+const GAP = 0.9; // gaps between entries a little tighter than on the sheet: spare room before a second page
 const ROOM = 9; // points a line may grow past the column before Word breaks it elsewhere than the sheet does
 const xml = (s) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const hex = (css) => css.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(+v).toString(16).padStart(2, '0')).join('').toUpperCase();
@@ -72,7 +73,7 @@ export async function makeWord(sheet, { title, author, lang }) {
     }
     let y = start;
     return rows.map((row, i) => {
-      const f = row[0], css = getComputedStyle(f.el), clause = f.el.matches('.clause'), before = Math.max(0, f.top - y - (clause ? slack : 0)), head = f.el.matches('.h'), bar = head && f.el.parentElement.querySelector('.tick');
+      const f = row[0], css = getComputedStyle(f.el), clause = f.el.matches('.clause'), before = Math.max(0, f.top - y) * (clause || y === from ? 1 : GAP), head = f.el.matches('.h'), bar = head && f.el.parentElement.querySelector('.tick');
       y = Math.max(...row.map((r) => r.bottom));
       const lines = Math.max(1, Math.round((f.bottom - f.top) / f.lh)), lh = (f.bottom - f.top) / lines, far = row.length > 1 && row.at(-1).left - row.at(-2).right > 14;
       const dot = f.el.matches('.dots li:not(:only-child)');
@@ -93,7 +94,7 @@ export async function makeWord(sheet, { title, author, lang }) {
     from += 3; // the room Word leaves under a picture that stands in a line
   }
   const clause = sheet.querySelector('.clause');
-  const left = photo + column(side.querySelectorAll(BLOCKS), L[0], L[1], from), right = column([...main.querySelectorAll(BLOCKS), ...(clause ? [clause] : [])], M[0], M[1], 0, 5);
+  const left = photo + column(side.querySelectorAll(BLOCKS), L[0], L[1], from), right = column([...main.querySelectorAll(BLOCKS), ...(clause ? [clause] : [])], M[0], M[1], 0, 0);
   const cell = (w, a, b, body) => `<w:tc><w:tcPr><w:tcW w:w="${twip(w)}" w:type="dxa"/><w:tcMar><w:left w:w="${twip(a)}" w:type="dxa"/><w:right w:w="${twip(b)}" w:type="dxa"/></w:tcMar></w:tcPr>${body}</w:tc>`;
   const tiny = '<w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr>';
   const doc = `${HEAD}<w:document ${NS}><w:body><w:tbl><w:tblPr><w:tblW w:w="${twip(pageW)}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${twip(wide)}"/><w:gridCol w:w="${twip(pageW - wide)}"/></w:tblGrid><w:tr>${cell(wide, L[0], Math.max(0, wide - L[1] - 4), left)}${cell(pageW - wide, M[0] - wide, pageW - M[1] - ROOM, right)}</w:tr></w:tbl><w:p>${tiny}</w:p><w:sectPr><w:headerReference w:type="default" r:id="panel"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr></w:body></w:document>`;
