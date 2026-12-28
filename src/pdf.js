@@ -3,14 +3,14 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFArray, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFOperator, PDFString, popGraphicsState, pushGraphicsState, rgb } from 'pdf-lib';
 import regular from './fonts/Regular.ttf';
-import medium from './fonts/Medium.ttf';
+import semibold from './fonts/SemiBold.ttf';
 import fallback from './fonts/Fallback.ttf';
 import bold from './fonts/Bold.ttf';
 import italic from './fonts/It.ttf';
 import boldItalic from './fonts/BoldIt.ttf';
 
-// F is a second typeface for the few signs Poppins lacks: arrows and Cyrillic.
-const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [medium, '500', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
+// F is a second typeface for the signs Figtree lacks: arrows and Cyrillic.
+const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [semibold, '600', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const PT = 0.75; // CSS px to points
 export const A4 = { w: 595.28 / PT, h: 841.89 / PT };
@@ -20,13 +20,13 @@ export async function loadFonts() {
   await Promise.all(Object.values(FACES).map(async ([src, weight, style, family = 'Sheet']) => { document.fonts.add(await new FontFace(family, bytes(src), { weight, style }).load()); }));
 }
 
-/** Crop the stored photo to the square that the round frame shows. */
+/** Crop the stored photo to the frame it has on the sheet. */
 export async function cropPhoto(photo) {
   if (!photo) return null;
   const img = new Image();
   img.src = photo.src;
   await img.decode();
-  const W = 640, H = 640, k = Math.max(W / img.width, H / img.height) * photo.zoom;
+  const W = 672, H = 826, k = Math.max(W / img.width, H / img.height) * photo.zoom;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const w = img.width * k, h = img.height * k;
@@ -81,22 +81,15 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     const b = e.getBoundingClientRect(), [p, y] = where(b.top), ht = (b.height / z) * PT;
     p.drawRectangle({ x: X(b.left), y: y - ht, width: (b.width / z) * PT, height: ht, color: colour(getComputedStyle(e).backgroundColor) });
   }
-  for (const e of sheet.querySelectorAll('svg[data-path]')) {
-    const b = e.getBoundingClientRect(), [p, y] = where(b.top);
-    p.drawSvgPath(e.dataset.path, { x: X(b.left), y, scale: ((b.width / z) * PT) / e.viewBox.baseVal.width, color: colour(getComputedStyle(e).fill), borderWidth: 0 });
-  }
   const img = sheet.querySelector('.pic img');
   if (img) {
-    const b = img.getBoundingClientRect(), [p, y] = where(b.top), d = (b.height / z) * PT, r = d / 2, k = r * 0.5523, cx = X(b.left) + r, cy = y - r;
-    const op = (o, ...a) => PDFOperator.of(o, a.map((v) => PDFNumber.of(+v.toFixed(3))));
-    p.pushOperators(pushGraphicsState(), op('m', cx + r, cy), op('c', cx + r, cy + k, cx + k, cy + r, cx, cy + r), op('c', cx - k, cy + r, cx - r, cy + k, cx - r, cy), op('c', cx - r, cy - k, cx - k, cy - r, cx, cy - r), op('c', cx + k, cy - r, cx + r, cy - k, cx + r, cy), op('h'), op('W'), op('n'));
-    p.drawImage(await doc.embedJpg(img.src), { x: cx - r, y: cy - r, width: d, height: d });
-    p.pushOperators(popGraphicsState());
+    const b = img.getBoundingClientRect(), [p, y] = where(b.top), ht = (b.height / z) * PT;
+    p.drawImage(await doc.embedJpg(img.src), { x: X(b.left), y: y - ht, width: (b.width / z) * PT, height: ht });
   }
   const use = async (face) => (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
   for (const l of all) {
     const css = getComputedStyle(l.box), w = +css.fontWeight, it = css.fontStyle === 'italic';
-    const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 600 ? 'B' : w >= 500 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
+    const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
     const [p, top] = where(l.top), box = (await use(main)).embedder.font, y = top - ((l.height / z) * PT * box.ascent) / (box.ascent - box.descent);
     const num = (v) => PDFNumber.of(+v.toFixed(3)), op = (o, ...a) => PDFOperator.of(o, a);
     // One text run per line and typeface. Glyphs are shifted so that each word starts exactly where the screen has it.
@@ -128,7 +121,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     close();
   }
   // List dots are drawn by the style sheet (li::after), so they are drawn here as well.
-  for (const li of sheet.querySelectorAll('.dots li, .languages .entry')) {
+  for (const li of sheet.querySelectorAll('.dots li')) {
     if (getComputedStyle(li, '::after').content === 'none') continue;
     const b = li.getBoundingClientRect(), css = getComputedStyle(li), em = parseFloat(css.fontSize) * PT, [p, top] = where(b.top);
     if (b.height && li.textContent.trim()) p.drawCircle({ x: X(b.left) + 0.22 * em, y: top - 0.7 * em, size: 0.12 * em, color: colour(css.color) });

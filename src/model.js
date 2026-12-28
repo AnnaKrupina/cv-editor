@@ -24,7 +24,7 @@ export const RODO = {
   en: 'I consent to the processing of my personal data for the purposes necessary to carry out the recruitment process, in accordance with Regulation (EU) 2016/679 of the European Parliament and of the Council of 27 April 2016 (GDPR).',
 };
 
-/** Sections that live in the dark panel; the others are on the white side. */
+/** Sections of the narrow column. */
 export const SIDE = new Set(['education', 'skills', 'languages', 'certificates', 'interests']);
 export const HAS_DATES = new Set(['experience', 'projects', 'education', 'certificates', 'development', 'other']);
 export const HAS_PLACE = new Set(['experience', 'projects', 'education', 'development', 'other']);
@@ -75,10 +75,13 @@ export function wrongLang(item, id, ver) {
   return ['title', 'text'].some((f) => !(ver.over[id] && ver.over[id][f] !== undefined) && !item[f][ver.lang].trim() && item[f][other(ver.lang)].trim());
 }
 
-/** Item ids of a type in the version's order; items it does not list yet go last. */
-export function orderedItems(state, ver, type) {
-  const all = Object.keys(state.items).filter((id) => state.items[id].type === type).sort((a, b) => state.items[a].made - state.items[b].made);
-  const listed = (ver.order[type] || []).filter((id) => all.includes(id));
+/** The section entries of a type stand in: a version can keep jobs and projects in one list. */
+export const secOf = (ver, type) => (type === 'projects' && ver.joined ? 'experience' : type);
+
+/** Item ids of a section in the version's order; items it does not list yet go last. */
+export function orderedItems(state, ver, sec) {
+  const all = Object.keys(state.items).filter((id) => secOf(ver, state.items[id].type) === sec).sort((a, b) => state.items[a].made - state.items[b].made);
+  const listed = (ver.order[sec] || []).filter((id) => all.includes(id));
   return [...listed, ...all.filter((id) => !listed.includes(id))];
 }
 
