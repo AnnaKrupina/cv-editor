@@ -15,8 +15,8 @@ export const TYPE_UI = {
 };
 
 export const SECTION_TITLES = {
-  pl: { summary: 'Profil', experience: 'Doświadczenie', skills: 'Umiejętności', projects: 'Projekty', education: 'Wykształcenie', languages: 'Języki', certificates: 'Certyfikaty', development: 'Rozwój zawodowy', interests: 'Zainteresowania', other: 'Inne' },
-  en: { summary: 'Profile', experience: 'Experience', skills: 'Skills', projects: 'Projects', education: 'Education', languages: 'Languages', certificates: 'Certificates', development: 'Professional Development', interests: 'Interests', other: 'Other' },
+  pl: { contact: 'Kontakt', summary: 'O mnie', experience: 'Doświadczenie', skills: 'Umiejętności', projects: 'Projekty', education: 'Wykształcenie', languages: 'Języki', certificates: 'Certyfikaty', development: 'Rozwój zawodowy', interests: 'Zainteresowania', other: 'Inne' },
+  en: { contact: 'Contact', summary: 'About me', experience: 'Experience', skills: 'Skills', projects: 'Projects', education: 'Education', languages: 'Languages', certificates: 'Certificates', development: 'Professional Development', interests: 'Interests', other: 'Other' },
 };
 
 export const RODO = {
@@ -24,6 +24,8 @@ export const RODO = {
   en: 'I consent to the processing of my personal data for the purposes necessary to carry out the recruitment process, in accordance with Regulation (EU) 2016/679 of the European Parliament and of the Council of 27 April 2016 (GDPR).',
 };
 
+/** Sections that live in the dark panel; the others are on the white side. */
+export const SIDE = new Set(['education', 'skills', 'languages', 'certificates', 'interests']);
 export const HAS_DATES = new Set(['experience', 'projects', 'education', 'certificates', 'development', 'other']);
 export const HAS_PLACE = new Set(['experience', 'projects', 'education', 'development', 'other']);
 

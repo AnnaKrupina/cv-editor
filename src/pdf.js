@@ -1,29 +1,32 @@
 // The PDF is drawn from the sheet on screen: every line of text is measured there and
 // placed at the same spot with the same font, so the file cannot differ from the page.
 import fontkit from '@pdf-lib/fontkit';
-import { PDFArray, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFOperator, PDFString, rgb } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFOperator, PDFString, popGraphicsState, pushGraphicsState, rgb } from 'pdf-lib';
 import regular from './fonts/Regular.ttf';
+import medium from './fonts/Medium.ttf';
+import fallback from './fonts/Fallback.ttf';
 import bold from './fonts/Bold.ttf';
 import italic from './fonts/It.ttf';
 import boldItalic from './fonts/BoldIt.ttf';
 
-const FACES = { R: [regular, 'normal', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
+// F is a second typeface for the few signs Poppins lacks: arrows and Cyrillic.
+const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [medium, '500', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const PT = 0.75; // CSS px to points
 export const A4 = { w: 595.28 / PT, h: 841.89 / PT };
 
 /** The sheet uses the very font files that go into the PDF. */
 export async function loadFonts() {
-  await Promise.all(Object.values(FACES).map(async ([src, weight, style]) => { document.fonts.add(await new FontFace('Sheet', bytes(src), { weight, style }).load()); }));
+  await Promise.all(Object.values(FACES).map(async ([src, weight, style, family = 'Sheet']) => { document.fonts.add(await new FontFace(family, bytes(src), { weight, style }).load()); }));
 }
 
-/** Crop the stored photo to the Polish CV format, 35 by 45 mm. */
+/** Crop the stored photo to the square that the round frame shows. */
 export async function cropPhoto(photo) {
   if (!photo) return null;
   const img = new Image();
   img.src = photo.src;
   await img.decode();
-  const W = 560, H = 720, k = Math.max(W / img.width, H / img.height) * photo.zoom;
+  const W = 640, H = 640, k = Math.max(W / img.width, H / img.height) * photo.zoom;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const w = img.width * k, h = img.height * k;
@@ -55,9 +58,11 @@ function lines(root) {
 
 const colour = (css) => { const [a, b, c] = css.match(/[\d.]+/g).map(Number); return rgb(a / 255, b / 255, c / 255); };
 
-/** Letters the embedded font does not have. */
+const opened = {};
+const fontOf = (face) => (opened[face] ||= fontkit.create(bytes(FACES[face][0])));
+/** Letters neither typeface has. */
 export function missing(text) {
-  const f = (missing.font ||= fontkit.create(bytes(regular)));
+  const f = { hasGlyphForCodePoint: (c) => fontOf('R').hasGlyphForCodePoint(c) || fontOf('F').hasGlyphForCodePoint(c) };
   return [...new Set([...text.normalize('NFC')].filter((c) => !/\s/.test(c) && !f.hasGlyphForCodePoint(c.codePointAt(0))))];
 }
 
@@ -76,40 +81,57 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     const b = e.getBoundingClientRect(), [p, y] = where(b.top), ht = (b.height / z) * PT;
     p.drawRectangle({ x: X(b.left), y: y - ht, width: (b.width / z) * PT, height: ht, color: colour(getComputedStyle(e).backgroundColor) });
   }
+  for (const e of sheet.querySelectorAll('svg[data-path]')) {
+    const b = e.getBoundingClientRect(), [p, y] = where(b.top);
+    p.drawSvgPath(e.dataset.path, { x: X(b.left), y, scale: ((b.width / z) * PT) / e.viewBox.baseVal.width, color: colour(getComputedStyle(e).fill), borderWidth: 0 });
+  }
   const img = sheet.querySelector('.pic img');
   if (img) {
-    const b = img.getBoundingClientRect(), [p, y] = where(b.top);
-    const h = (b.height / z) * PT;
-    p.drawImage(await doc.embedJpg(img.src), { x: X(b.left), y: y - h, width: (b.width / z) * PT, height: h });
+    const b = img.getBoundingClientRect(), [p, y] = where(b.top), d = (b.height / z) * PT, r = d / 2, k = r * 0.5523, cx = X(b.left) + r, cy = y - r;
+    const op = (o, ...a) => PDFOperator.of(o, a.map((v) => PDFNumber.of(+v.toFixed(3))));
+    p.pushOperators(pushGraphicsState(), op('m', cx + r, cy), op('c', cx + r, cy + k, cx + k, cy + r, cx, cy + r), op('c', cx - k, cy + r, cx - r, cy + k, cx - r, cy), op('c', cx - r, cy - k, cx - k, cy - r, cx, cy - r), op('c', cx + k, cy - r, cx + r, cy - k, cx + r, cy), op('h'), op('W'), op('n'));
+    p.drawImage(await doc.embedJpg(img.src), { x: cx - r, y: cy - r, width: d, height: d });
+    p.pushOperators(popGraphicsState());
   }
+  const use = async (face) => (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
   for (const l of all) {
-    const css = getComputedStyle(l.box), face = (+css.fontWeight >= 600 ? 'B' : '') + (css.fontStyle === 'italic' ? 'I' : '') || 'R';
-    const font = (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
-    const fk = font.embedder.font, size = parseFloat(css.fontSize) * PT, k = 1000 / fk.unitsPerEm;
-    const [p, top] = where(l.top), y = top - ((l.height / z) * PT * fk.ascent) / (fk.ascent - fk.descent);
-    // One text run per line. Glyphs are shifted so that each word starts exactly where the screen has it.
-    const arr = PDFArray.withContext(doc.context), start = X(l.spans[0].x);
-    let pen = start;
+    const css = getComputedStyle(l.box), w = +css.fontWeight, it = css.fontStyle === 'italic';
+    const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 600 ? 'B' : w >= 500 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
+    const [p, top] = where(l.top), box = (await use(main)).embedder.font, y = top - ((l.height / z) * PT * box.ascent) / (box.ascent - box.descent);
+    const num = (v) => PDFNumber.of(+v.toFixed(3)), op = (o, ...a) => PDFOperator.of(o, a);
+    // One text run per line and typeface. Glyphs are shifted so that each word starts exactly where the screen has it.
+    let run = null, pen = 0;
+    const close = () => {
+      if (!run) return;
+      p.setFont(run.font);
+      p.pushOperators(op('BT'), op('rg', num(c.red), num(c.green), num(c.blue)), op('Tf', p.getFont()[1], num(size)), op('Tm', num(1), num(0), num(0), num(1), num(run.x), num(y)), op('TJ', run.arr), op('ET'));
+      run = null;
+    };
     for (const s of l.spans) {
-      const want = X(s.x), text = s.text.replace(/[\s\u00a0]+/g, ' ').normalize('NFC');
-      arr.push(PDFNumber.of(+(((pen - want) * 1000) / size).toFixed(2)));
-      pen = want;
-      const run = fk.layout(text);
-      run.glyphs.forEach((g, i) => {
-        arr.push(PDFHexString.of(g.id.toString(16).padStart(4, '0')));
-        const extra = run.positions[i].xAdvance - g.advanceWidth;
-        if (extra) arr.push(PDFNumber.of(+(-extra * k).toFixed(2)));
-        pen += (run.positions[i].xAdvance / fk.unitsPerEm) * size;
-      });
+      let text = s.text.replace(/[\s\u00a0]+/g, ' ').normalize('NFC'), want = X(s.x);
+      if (css.textTransform === 'uppercase') text = text.toUpperCase();
+      for (const part of text.match(/./gsu).reduce((a, ch) => { const f = fontOf('R').hasGlyphForCodePoint(ch.codePointAt(0)) ? main : 'F'; if (a.at(-1)?.f === f) a.at(-1).t += ch; else a.push({ f, t: ch }); return a; }, [])) {
+        const font = await use(part.f), fk = font.embedder.font, k = 1000 / fk.unitsPerEm;
+        if (run?.font !== font) { close(); run = { font, x: want, arr: PDFArray.withContext(doc.context) }; pen = want; }
+        run.arr.push(PDFNumber.of(+(((pen - want) * 1000) / size).toFixed(2)));
+        pen = want;
+        const g = fk.layout(part.t);
+        g.glyphs.forEach((gl, i) => {
+          run.arr.push(PDFHexString.of(gl.id.toString(16).padStart(4, '0')));
+          const extra = g.positions[i].xAdvance - gl.advanceWidth;
+          if (extra) run.arr.push(PDFNumber.of(+(-extra * k).toFixed(2)));
+          pen += (g.positions[i].xAdvance / fk.unitsPerEm) * size;
+        });
+        want = pen;
+      }
     }
-    p.setFont(font);
-    const name = p.getFont()[1], c = colour(css.color), op = (o, ...a) => PDFOperator.of(o, a), num = (v) => PDFNumber.of(+v.toFixed(3));
-    p.pushOperators(op('BT'), op('rg', num(c.red), num(c.green), num(c.blue)), op('Tf', name, num(size)), op('Tm', num(1), num(0), num(0), num(1), num(start), num(y)), op('TJ', arr), op('ET'));
+    close();
   }
-  // List dots are drawn by the style sheet (.rich li::after), so they are drawn here as well.
-  for (const li of sheet.querySelectorAll('.rich:not(.para) li:not(:only-child)')) {
+  // List dots are drawn by the style sheet (li::after), so they are drawn here as well.
+  for (const li of sheet.querySelectorAll('.dots li, .languages .entry')) {
+    if (getComputedStyle(li, '::after').content === 'none') continue;
     const b = li.getBoundingClientRect(), css = getComputedStyle(li), em = parseFloat(css.fontSize) * PT, [p, top] = where(b.top);
-    if (b.height && li.textContent.trim()) p.drawCircle({ x: X(b.left) + 0.29 * em, y: top - 0.76 * em, size: 0.14 * em, color: colour(css.color) });
+    if (b.height && li.textContent.trim()) p.drawCircle({ x: X(b.left) + 0.22 * em, y: top - 0.7 * em, size: 0.12 * em, color: colour(css.color) });
   }
   for (const a of sheet.querySelectorAll('[data-href]')) {
     if (!a.dataset.href) continue;
