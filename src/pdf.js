@@ -59,6 +59,18 @@ export function lines(root) {
   return out;
 }
 
+/** The arrows after linked titles, drawn by the style sheet (.t::after): {line, x} with x the left edge in px. A drawing, so it never gets into the text. */
+export const ARROW = [[[0.05, 0.05], [0.47, 0.47]], [[0.15, 0.47], [0.52, 0.47]], [[0.47, 0.52], [0.47, 0.15]]]; // in em, from the foot of the letters + 0.08
+export function arrows(sheet, all, z) {
+  return [...sheet.querySelectorAll('.t[data-href]:not([data-href=""])')].flatMap((e) => {
+    const line = all.filter((l) => e.contains(l.box)).at(-1), r = document.createRange();
+    if (!line || getComputedStyle(e, '::after').content === 'none') return [];
+    r.selectNodeContents(line.box);
+    const right = Math.max(...[...r.getClientRects()].filter((b) => Math.abs(b.top - line.top) < 3).map((b) => b.right));
+    return [{ line, x: right + 0.2 * parseFloat(getComputedStyle(e).fontSize) * z }];
+  });
+}
+
 const colour = (css) => { const [a, b, c] = css.match(/[\d.]+/g).map(Number); return rgb(a / 255, b / 255, c / 255); };
 
 const opened = {};
@@ -76,15 +88,6 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   doc.setTitle(title); doc.setAuthor(author); doc.setLanguage(lang); doc.setCreator('CV editor');
   const all = lines(sheet).map((l) => [rank(l.box), l]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), base = sheet.getBoundingClientRect(), z = base.width / A4.w;
   const X = (x) => ((x - base.left) / z) * PT;
-  // A company at the left and its dates at the right edge are one line: spaces between them keep readers of the text from splitting it.
-  for (let i = all.length - 1; i > 0; i--) {
-    const l = all[i], prev = all[i - 1], meta = l.box.closest('.meta');
-    if (!meta || !l.box.classList.contains('when') || !meta.contains(prev.box) || Math.abs(prev.top - l.top) > 2) continue;
-    const r = document.createRange(), step = parseFloat(getComputedStyle(l.box).fontSize) * z * 0.27, gap = [];
-    r.selectNodeContents(prev.box);
-    for (let x = r.getBoundingClientRect().right; x < l.spans[0].x - step; x += step) gap.push({ text: ' ', x });
-    if (gap.length && getComputedStyle(prev.box).fontWeight === getComputedStyle(l.box).fontWeight) { prev.spans.push(...gap, ...l.spans); all.splice(i, 1); }
-  }
   const page = Array.from({ length: pages }, () => doc.addPage([A4.w * PT, A4.h * PT]));
   const where = (top) => { const y = (top - base.top) / z, i = Math.min(pages - 1, Math.max(0, Math.floor(y / period))); return [page[i], (A4.h - (y - i * period)) * PT]; };
   const fonts = {};
@@ -106,6 +109,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     const css = getComputedStyle(l.box), w = +css.fontWeight, it = css.fontStyle === 'italic';
     const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
     const [p, top] = where(l.top), box = (await use(main)).embedder.font, y = top - ((l.height / z) * PT * box.ascent) / (box.ascent - box.descent);
+    l.foot = y;
     const num = (v) => PDFNumber.of(+v.toFixed(3)), op = (o, ...a) => PDFOperator.of(o, a);
     // One text run per line and typeface. Glyphs are shifted so that each word starts exactly where the screen has it.
     let run = null, pen = 0;
@@ -145,6 +149,10 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
       const right = Math.max(...[...r.getClientRects()].filter((b) => Math.abs(b.top - l.top) < 3).map((b) => b.right), last.x);
       p.drawRectangle({ x: X(l.spans[0].x), y: y + 0.07 * em, width: X(right) - X(l.spans[0].x), height: 0.06 * em, color: colour(css.color) });
     }
+  }
+  for (const { line, x } of arrows(sheet, all, z)) {
+    const css = getComputedStyle(line.box), em = parseFloat(css.fontSize) * PT, [p] = where(line.top), at = ([u, v]) => ({ x: X(x) + u * em, y: line.foot + (v + 0.08) * em });
+    for (const [a, b] of ARROW) p.drawLine({ start: at(a), end: at(b), thickness: 0.1 * em, color: colour(css.color) });
   }
   // List dots are drawn by the style sheet (li::after), so they are drawn here as well.
   for (const li of sheet.querySelectorAll('.dots li')) {

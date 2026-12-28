@@ -1,5 +1,5 @@
 // The CV as a picture, drawn from the same measured lines as the PDF.
-import { A4, lines } from './pdf.js';
+import { A4, ARROW, arrows, lines } from './pdf.js';
 
 const WIDTH = 2480; // A4 at 300 dpi
 
@@ -16,14 +16,22 @@ export function makeImage(sheet, tall) {
   }
   const z = base.width / A4.w;
   g.textBaseline = 'alphabetic';
-  for (const l of lines(sheet)) {
+  const all = lines(sheet);
+  for (const l of all) {
     const css = getComputedStyle(l.box), size = parseFloat(css.fontSize) * z * k;
     g.font = `${css.fontStyle} ${css.fontWeight} ${size}px Sheet, SheetMore, sans-serif`; g.fillStyle = css.color;
     const m = g.measureText('x'), up = m.fontBoundingBoxAscent, y = Y(l.top) + (l.height * k * up) / (up + m.fontBoundingBoxDescent);
+    l.foot = y;
     let end = 0;
     for (const s of l.spans) { const t = s.text.replace(/\u00a0/g, ' '); g.fillText(t, X(s.x), y); end = X(s.x) + g.measureText(t.trimEnd()).width; }
     const a = l.box.closest('[data-href]');
     if (a && getComputedStyle(a).textDecorationLine.includes('underline')) g.fillRect(X(l.spans[0].x), y + 0.13 * size, end - X(l.spans[0].x), 0.06 * size);
+  }
+  for (const { line, x } of arrows(sheet, all, z)) {
+    const css = getComputedStyle(line.box), em = parseFloat(css.fontSize) * z * k;
+    g.strokeStyle = css.color; g.lineWidth = 0.1 * em; g.beginPath();
+    for (const [a, b] of ARROW) { g.moveTo(X(x) + a[0] * em, line.foot - (a[1] + 0.08) * em); g.lineTo(X(x) + b[0] * em, line.foot - (b[1] + 0.08) * em); }
+    g.stroke();
   }
   for (const li of sheet.querySelectorAll('.dots li')) {
     const b = li.getBoundingClientRect(), css = getComputedStyle(li), em = parseFloat(css.fontSize) * z * k;

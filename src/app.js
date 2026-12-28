@@ -529,9 +529,9 @@ function section(sec, edit) {
     return edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, u ? shortUrl(u, 32) : 'Add link');
   };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
-  // What it was comes first, then when and where, then what was done.
+  // The title and where it was share a line, the date stands alone below, then what was done.
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
-    : (id) => [name(id), h('div', { class: 'meta' }, when(id), org(id)), web(id), text(id, side ? '' : 'dots')];
+    : (id) => [side ? name(id) : h('div', { class: 'head' }, name(id), org(id)), h('div', { class: 'meta' }, side && sec !== 'certificates' && org(id), when(id), side && sec === 'certificates' && org(id)), web(id), text(id, side ? '' : 'dots')];
   let body;
   if (sec === 'contact') {
     const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { remember('', 'city'); ver().city = x; }, 'City']];
