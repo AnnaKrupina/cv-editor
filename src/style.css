@@ -53,7 +53,7 @@ header{grid-area:1/1;display:flex;align-items:center;gap:4px;background:#fff;bor
 .languages .entry{display:flex;align-items:baseline;gap:.6em}.inside .languages .entry+.entry{margin-top:0}/* year and issuer of a certificate share a line */
 .side .languages .val{color:var(--onmut)}
 .inmain .items .meta{justify-content:space-between;align-items:baseline;flex-wrap:nowrap;column-gap:1.500em;font-size:inherit;color:var(--ink)}.inmain .when{flex:none;white-space:nowrap}
-.side .certificates .meta{display:flex;justify-content:space-between;column-gap:.8em}.side .certificates .when{flex:none}.org{font-weight:500}.inmain .org{color:var(--ink)}
+.side .certificates .meta{display:flex;justify-content:space-between;column-gap:.8em}.side .certificates .when{flex:none}.inmain .org{color:var(--ink)}
 .t[data-href]:not([data-href=""]){text-decoration:underline;text-decoration-thickness:.07em;text-underline-offset:.16em}
 .rows .val[data-href^=http]{text-decoration:underline;text-decoration-thickness:.06em;text-underline-offset:.16em}
 .lnk{color:inherit;text-decoration:underline;text-decoration-thickness:.06em;text-underline-offset:.16em}
