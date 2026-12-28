@@ -21,5 +21,5 @@ export function palette(chosen) {
   const side = isColour(chosen?.side) ? chosen.side : COLOURS.side[0], accent = isColour(chosen?.accent) ? chosen.accent : COLOURS.accent[0];
   let text = contrast('#ffffff', side) >= contrast(INK, side) ? '#ffffff' : INK;
   if (contrast(text, side) < 4.5) text = '#000000';
-  return { '--dark': side, '--on': text, '--onmut': lift(mix(text, side, 0.25), side, text, 4.5), '--accent': lift(accent, '#ffffff', INK, 1.7), '--accent2': lift(accent, side, text, 1.7) };
+  return { '--dark': side, '--on': text, '--onmut': lift(mix(text, side, 0.14), side, text, 4.5), '--accent': lift(accent, '#ffffff', INK, 1.7) };
 }

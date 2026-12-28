@@ -334,7 +334,7 @@ function section(sec, edit) {
     body = unit({ kind: 'contact' }, 'rows', 'entry', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined })));
   } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { ver().summary = x; }, 'Two or three sentences about you', 'para')));
   else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))));
-  const head = unit({ kind: 'section', sec }, 'mh', 'heading', h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec], 'h'));
+  const head = unit({ kind: 'section', sec }, 'mh', 'heading', !side && sec !== 'contact' && h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec], 'h'));
   return h('section', { class: 'sec ' + (side || sec === 'contact' ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'contact' ? undefined : sec }, head, body);
 }
 /** Name and role. */

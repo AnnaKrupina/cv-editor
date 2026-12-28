@@ -6,6 +6,30 @@ export const GAP = 24; // between two pages on screen, px
 const PERIOD = A4.h + GAP;
 const ROOMY = 1.4, TIGHT = 0.5; // spacing, relative to the normal page
 
+/** Narrow a paragraph a little, without adding a line, until its last line is no longer a stub of a word or two. */
+function noStub(li) {
+  li.style.paddingRight = '';
+  const range = document.createRange(); range.selectNodeContents(li);
+  const read = () => {
+    const rows = [];
+    for (const r of range.getClientRects()) {
+      const row = rows.at(-1);
+      if (!r.width) continue;
+      if (row && r.top < row.bottom - r.height / 2) { row.left = Math.min(row.left, r.left); row.right = Math.max(row.right, r.right); } else rows.push({ left: r.left, right: r.right, bottom: r.bottom });
+    }
+    return [rows.length, rows.length ? rows.at(-1).right - rows.at(-1).left : 0];
+  };
+  const wide = li.getBoundingClientRect().width, [count, last] = read();
+  if (count < 2 || last > wide * 0.17) return;
+  for (let pad = 6; pad <= 120; pad += 6) {
+    li.style.paddingRight = pad + 'px';
+    const [n, w] = read();
+    if (n > count) break;
+    if (w > wide * 0.17) return;
+  }
+  li.style.paddingRight = '';
+}
+
 /**
  * Lay the sheet out. A one-page CV tightens its spacing first and its type second, in each column
  * on its own; what still does not fit is reported, never cut. Other CVs run on to further pages.
@@ -21,7 +45,7 @@ export function layout(paper, onePage) {
   const EDGE = 46; // free space at the top and bottom of a page, px
   let pages = 1, dark = 1, lines = 0, tall = A4.h;
   const over = [];
-  for (const [name, full, floor] of [['.side', 10.4, 9.8], ['.main', 10.6, 9.8]]) {
+  for (const [name, full, floor] of [['.side', 11.2, 10.6], ['.main', 10.6, 9.8]]) {
     const col = paper.querySelector(name), units = [...col.querySelectorAll('[data-unit]')];
     const set = (fs, k) => { col.style.setProperty('--fs', fs + 'pt'); col.style.setProperty('--k', k.toFixed(3)); };
     units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over', 'wide'); });
@@ -73,6 +97,7 @@ export function layout(paper, onePage) {
       tall = pages * PERIOD - GAP;
     }
   }
+  paper.querySelectorAll('.main li').forEach(noStub);
   paper.classList.toggle('long', over.length > 0);
   paper.style.height = tall + 'px';
   paper.classList.remove('measure');
