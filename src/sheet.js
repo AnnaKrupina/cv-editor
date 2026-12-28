@@ -57,12 +57,14 @@ export function layout(paper, onePage) {
     const settle = (fits, roomy = ROOMY) => {
       set(full, roomy); if (fits()) return true;
       set(full, TIGHT);
-      if (fits()) {
-        let a = TIGHT, b = roomy;
-        for (let i = 0; i < 6; i++) { const m = (a + b) / 2; set(full, m); if (fits()) a = m; else b = m; }
-        set(full, a); return true;
+      for (let size = full; size >= floor - 0.001; size -= 0.1) {
+        const fs = +size.toFixed(1);
+        set(fs, TIGHT);
+        if (!fits()) continue;
+        let a = TIGHT, b = roomy; // the page left over goes into the spacing
+        for (let i = 0; i < 6; i++) { const m = (a + b) / 2; set(fs, m); if (fits()) a = m; else b = m; }
+        set(fs, a); return true;
       }
-      for (let fs = full - 0.1; fs >= floor - 0.001; fs -= 0.1) { set(+fs.toFixed(1), TIGHT); if (fits()) return true; }
       return false;
     };
     if (onePage) {

@@ -126,6 +126,17 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     }
     close();
   }
+  // Underlines, as the style sheet has them, under each line of the text.
+  for (const e of sheet.querySelectorAll('[data-href]')) {
+    const css = getComputedStyle(e), em = parseFloat(css.fontSize) * PT;
+    if (!css.textDecorationLine.includes('underline')) continue;
+    for (const l of all.filter((l) => e.contains(l.box))) {
+      const last = l.spans.at(-1), r = document.createRange(), [p, top] = where(l.top), y = top - (l.height / z) * PT;
+      r.selectNodeContents(l.box);
+      const right = Math.max(...[...r.getClientRects()].filter((b) => Math.abs(b.top - l.top) < 3).map((b) => b.right), last.x);
+      p.drawRectangle({ x: X(l.spans[0].x), y: y + 0.07 * em, width: X(right) - X(l.spans[0].x), height: 0.06 * em, color: colour(css.color) });
+    }
+  }
   // List dots are drawn by the style sheet (li::after), so they are drawn here as well.
   for (const li of sheet.querySelectorAll('.dots li')) {
     if (getComputedStyle(li, '::after').content === 'none') continue;
