@@ -429,7 +429,7 @@ export function inCv(k, texts) {
 /** The words of a phrase close together, in any order: "zajęcia indywidualne i grupowe" has "zajęcia grupowe" in it. */
 function near(f, t) {
   const list = (t.words ||= words(t.text)), need = f.words.map((w, i) => [w, f.names[i]]).filter(([w]) => !LITTLE.has(w));
-  if (need.length < 2) return '';
+  if (need.length < 2 || need.some(([w]) => /^(dan|data)/.test(w))) return ''; // "danych" stands beside too many things to mean anything
   const is = ([w, name], x) => (name ? sameName : sameWord)(w, x.w);
   for (let i = 0; i < list.length; i++) {
     if (!need.some((n) => is(n, list[i]))) continue;
