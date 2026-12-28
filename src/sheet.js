@@ -19,12 +19,12 @@ export function layout(paper, onePage) {
   paper.classList.add('measure'); paper.classList.remove('long');
   paper.style.height = A4.h + 'px';
   const EDGE = 46; // free space at the top and bottom of a page, px
-  let pages = 1, lines = 0, tall = A4.h;
+  let pages = 1, dark = 1, lines = 0, tall = A4.h;
   const over = [];
-  for (const [name, full, floor] of [['.main', 10.6, 9.8], ['.side', 10.4, 9.8]]) {
+  for (const [name, full, floor] of [['.side', 10.4, 9.8], ['.main', 10.6, 9.8]]) {
     const col = paper.querySelector(name), units = [...col.querySelectorAll('[data-unit]')];
     const set = (fs, k) => { col.style.setProperty('--fs', fs + 'pt'); col.style.setProperty('--k', k.toFixed(3)); };
-    units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over'); });
+    units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over', 'wide'); });
     const limit = A4.h - (name === '.main' && clause ? clause.offsetHeight + 34 + 16 : 26);
     /** Move a block down to a height on the paper. Twice, as its margin may first have to outgrow a neighbour's. */
     const drop = (u, y) => { for (let i = 0; i < 2; i++) u.style.marginTop = parseFloat(getComputedStyle(u).marginTop) + (y - top(u)) + 'px'; };
@@ -52,7 +52,7 @@ export function layout(paper, onePage) {
       paper.style.setProperty('--end', A4.h - 1 + 'px');
     } else {
       const spread = () => {
-        units.forEach((u) => { u.style.marginTop = ''; });
+        units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('wide'); });
         let p = 0;
         units.forEach((u, i) => {
           // A heading moves together with the first entry under it.
@@ -61,18 +61,15 @@ export function layout(paper, onePage) {
             p++;
             drop(u, p * PERIOD + EDGE);
           }
+          // Where the narrow column has ended, the text takes the whole width of the page.
+          if (name === '.main' && p >= dark) u.classList.add('wide');
           while (bottom(u) > p * PERIOD + A4.h) p++; // an entry longer than a page
         });
         return p + 1;
       };
+      if (name === '.side') { if (!settle(() => end() <= A4.h - EDGE)) dark = spread(); pages = dark; continue; }
       if (!settle(() => spread() <= 2, 1.25)) { set(full, 0.9); spread(); }
       pages = Math.max(pages, spread());
-      const secs = [...col.querySelectorAll('.sec')];
-      if (name === '.side' && pages > 1 && secs.length > 1 && end() < A4.h) {
-        // The narrow column is shared out between the pages, so the second one is not left empty.
-        const half = (top(secs[0]) + end()) / 2, u = (secs.slice(1).find((x) => bottom(x) > half) || secs.at(-1)).querySelector('[data-unit]');
-        drop(u, PERIOD + EDGE);
-      }
       tall = pages * PERIOD - GAP;
     }
   }
@@ -80,6 +77,6 @@ export function layout(paper, onePage) {
   paper.style.height = tall + 'px';
   paper.classList.remove('measure');
   const box = (cls, i) => { const d = document.createElement('div'); d.className = cls; d.dataset.fill = ''; d.style.cssText = `top:${i * PERIOD}px;height:${pages === 1 ? tall : A4.h}px`; return d; };
-  paper.querySelector('.back').replaceChildren(...Array.from({ length: pages }, (_, i) => [box('white', i), box('panel', i)]).flat());
+  paper.querySelector('.back').replaceChildren(...Array.from({ length: pages }, (_, i) => [box('white', i), i < dark && box('panel', i)]).flat().filter(Boolean));
   return { pages, over, lines, period: PERIOD };
 }

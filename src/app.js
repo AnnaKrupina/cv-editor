@@ -1,6 +1,6 @@
 import {
   HAS_DATES, HAS_PLACE, RODO, SIDE, SECTION_TITLES, TYPES, TYPE_UI, assignDeep, clone, equal, initialState, isState, merge,
-  newItem, orderedItems, other, repair, secOf, uid, value, wrongLang,
+  newItem, orderedItems, other, repair, uid, value, wrongLang,
 } from './model.js';
 import { STATE_KEY, SyncError, connect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
@@ -305,7 +305,7 @@ async function readyPhoto() {
   drawSheet();
   if (ui.zoom) drawZoom();
 }
-const home = (id) => secOf(ver(), S.items[id].type); // the section an entry stands in
+const home = (id) => S.items[id].type; // the section an entry stands in
 const title = (sec) => (sec === 'contact' ? (ver().titles.contact || '').trim() || SECTION_TITLES[ver().lang].contact : secTitle(sec));
 
 /**
@@ -365,7 +365,7 @@ function tapped(e) {
   if (wide.matches) return;
   const p = $('paper'), b = p.getBoundingClientRect(), x = e.clientX, y = e.clientY, foot = p.querySelector('.clause');
   if (y > b.bottom || y < b.top) return;
-  const left = x < p.querySelector('.panel').getBoundingClientRect().right;
+  const dark = [...p.querySelectorAll('.panel')].map((e) => e.getBoundingClientRect()), left = dark.some((d) => x < d.right && y >= d.top && y <= d.bottom);
   if (!left && foot && y > foot.getBoundingClientRect().top - 4) { openZoom('rodo'); return; }
   const hit = [...p.querySelectorAll((left ? '.side' : '.main') + ' .sec')].filter((s) => s.getBoundingClientRect().top <= y).at(-1);
   openZoom(hit ? hit.dataset.sec : left && !p.querySelector('.pic') ? 'contact' : 'head'); // above the first section: name and photo
@@ -450,7 +450,7 @@ function addItem(type, after) {
   // Newest first: a new entry with dates starts at the top of its section.
   if (after) v.order[type] = rest.flatMap((x) => (x === after ? [x, id] : [x])); else if (HAS_DATES.has(type)) v.order[type] = [id, ...rest];
   v.show[id] = true; delete v.off[type];
-  if (!wide.matches) ui.zoom = secOf(v, type);
+  if (!wide.matches) ui.zoom = type;
   ui.sel = { kind: 'item', id };
   closePop(); touch(); render(); writeIn(ui.sel);
 }
@@ -707,11 +707,11 @@ function menuScreen() {
   if (ui.open.history) history().then((l) => hist.replaceChildren(...(l.length ? l.map((s) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, new Date(s.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })), h('small', {}, s.why)), btn('Restore', async () => { await replaceState(s.state, 'Before restoring'); ui.over = null; render(); toast('Restored.'); }))) : [h('p', { class: 'note' }, 'Nothing here yet.')])));
   const when = (k) => local.get(k) && new Date(local.get(k)).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const part = (title, ...kids) => h('section', { class: 'part' }, h('h2', {}, title), kids);
-  const v = ver(), gone = TYPES.filter((t) => !isOn(t) && secOf(v, t) === t);
+  const v = ver(), gone = TYPES.filter((t) => !isOn(t));
   return [
     part('Sections', h('div', { class: 'btns' }, v.off.summary && btn('Show ' + SECTION_TITLES[v.lang].summary, () => { ui.over = null; showSection('summary'); }), !v.photo && btn('Show photo', () => { v.photo = true; ui.over = null; touch(); render(); }), !v.rodo && btn('Show consent', () => { v.rodo = true; ui.over = null; touch(); render(); }),
       gone.map((t) => btn((v.off[t] ? 'Show ' : 'Add ') + secTitle(t), () => { ui.over = null; if (v.off[t] && shownIn(t).length) showSection(t); else if (hiddenIn(t).length) { hiddenIn(t).forEach((id) => { v.show[id] = true; }); showSection(t); } else { addItem(t); } })))),
-    part('This version', versionTools(), check('Jobs and projects in one list', () => ver().joined, (on) => { ver().joined = on; }, true)),
+    part('This version', versionTools()),
     part('Other devices', cfg ? [h('p', { class: 'note' }, `Connected to ${cfg.repo}.` + (when('synced') ? ` Last synced ${when('synced')}.` : '')),
       h('div', { class: 'btns' }, btn('Sync now', async () => { await runSync(true); render(); }), btn('Disconnect here', () => { local.del('sync'); local.del('base'); render(); toast('Disconnected. Your CV is still on this device.'); }))]
       : [field('Private GitHub repository', () => '', (x) => { f.repo = x; }, { free: true, placeholder: 'login/name', plain: true }),

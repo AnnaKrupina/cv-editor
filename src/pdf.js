@@ -20,13 +20,13 @@ export async function loadFonts() {
   await Promise.all(Object.values(FACES).map(async ([src, weight, style, family = 'Sheet']) => { document.fonts.add(await new FontFace(family, bytes(src), { weight, style }).load()); }));
 }
 
-/** Crop the stored photo to the frame it has on the sheet. */
+/** Crop the stored photo to the square that the round frame shows. */
 export async function cropPhoto(photo) {
   if (!photo) return null;
   const img = new Image();
   img.src = photo.src;
   await img.decode();
-  const W = 752, H = 656, k = Math.max(W / img.width, H / img.height) * photo.zoom;
+  const W = 640, H = 640, k = Math.max(W / img.width, H / img.height) * photo.zoom;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const w = img.width * k, h = img.height * k;
@@ -83,8 +83,11 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   }
   const img = sheet.querySelector('.pic img');
   if (img) {
-    const b = img.getBoundingClientRect(), [p, y] = where(b.top), ht = (b.height / z) * PT;
-    p.drawImage(await doc.embedJpg(img.src), { x: X(b.left), y: y - ht, width: (b.width / z) * PT, height: ht });
+    const b = img.getBoundingClientRect(), [p, y] = where(b.top), r = (b.height / z) * PT / 2, k = r * 0.5523, cx = X(b.left) + r, cy = y - r;
+    const op = (o, ...a) => PDFOperator.of(o, a.map((v) => PDFNumber.of(+v.toFixed(3))));
+    p.pushOperators(pushGraphicsState(), op('m', cx + r, cy), op('c', cx + r, cy + k, cx + k, cy + r, cx, cy + r), op('c', cx - k, cy + r, cx - r, cy + k, cx - r, cy), op('c', cx - r, cy - k, cx - k, cy - r, cx, cy - r), op('c', cx + k, cy - r, cx + r, cy - k, cx + r, cy), op('h'), op('W'), op('n'));
+    p.drawImage(await doc.embedJpg(img.src), { x: cx - r, y: cy - r, width: 2 * r, height: 2 * r });
+    p.pushOperators(popGraphicsState());
   }
   const use = async (face) => (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
   for (const l of all) {
