@@ -1,9 +1,9 @@
-# Редактор CV
+# CV editor
 
-Веб-приложение без сервера: работает офлайн, хранит данные на устройстве, собирает PDF прямо на нём.
+A web app with no server: works offline, keeps data on the device and builds the PDF there.
 
-- `npm install && npm run build` собирает `docs/` (сайт для GitHub Pages) и `cv-editor.html` (один файл для компьютера).
-- В этом репозитории только код. Файлы с CV сюда класть нельзя: репозиторий публичный.
-- Синхронизация пишет `cv.json` в отдельное приватное хранилище. Нужен fine-grained токен с правом Contents: Read and write только на него.
+- `npm install && npm run build` makes `docs/` (the GitHub Pages site) and `cv-editor.html` (one file for a computer).
+- This repository holds code only and is public. Never put CV files here.
+- Sync writes `cv.json` to a separate private repository. It needs a fine-grained token with Contents: Read and write on that repository only.
 
-Библиотеки: pdfmake (MIT), pdf.js (Apache-2.0), шрифт Source Sans 3 (OFL 1.1).
+Libraries: pdfmake (MIT), pdf.js (Apache-2.0), Source Sans 3 font (OFL 1.1).

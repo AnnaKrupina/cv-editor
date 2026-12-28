@@ -150,6 +150,7 @@ export async function renderPdf(blob, width) {
     const c = document.createElement('canvas');
     c.width = Math.floor(viewport.width); c.height = Math.floor(viewport.height);
     await page.render({ canvasContext: c.getContext('2d'), canvas: c, viewport }).promise;
+    c.text = (await page.getTextContent()).items.map((t) => t.str || '').join('').replace(/\s+/g, '');
     out.push(c);
   }
   await task.destroy();

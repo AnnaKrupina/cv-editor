@@ -62,23 +62,27 @@ async function api(cfg, path, init = {}) {
   let r;
   try {
     r = await fetch('https://api.github.com' + path, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + cfg.token, ...(init.headers || {}) } });
-  } catch { throw new SyncError('Нет связи с GitHub. Правки сохранены на этом устройстве.'); }
-  if (r.status === 401) throw new SyncError('GitHub не принял ключ: он неверный или истёк.');
+  } catch { throw new SyncError('No connection to GitHub. Your edits are saved on this device.'); }
+  if (r.status === 401) throw new SyncError('GitHub rejected the key: it is wrong or has expired.');
   return r;
 }
 
 export async function connect(token, repo) {
   const cfg = { token: token.trim(), repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '') };
-  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) throw new SyncError('Хранилище нужно в виде логин/название.');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) throw new SyncError('Enter the repository as login/name.');
   const r = await api(cfg, '/repos/' + cfg.repo);
-  if (!r.ok) throw new SyncError('Хранилище не найдено, или у ключа нет к нему доступа.');
-  if ((await r.json()).private !== true) throw new SyncError('Это хранилище публичное. CV туда не отправляю: сделай его приватным.');
+  if (!r.ok) throw new SyncError('Repository not found, or the key has no access to it.');
+  if ((await r.json()).private !== true) throw new SyncError('This repository is public, so your CV was not sent. Make it private first.');
   local.set('sync', cfg);
   local.del('base');
   return cfg;
 }
 
 const FILE = '/contents/cv.json';
+let etag = null; // of the last file seen, so an unchanged file costs an empty reply
+let etagBase = null; // the base that file was merged into
+const replaced = new Map(); // file versions this device has overwritten -> when
+let lastSnap = 0;
 
 /**
  * Pull, merge, push. `current()` returns the live state, so text typed during the request is kept.
@@ -88,37 +92,48 @@ export async function sync(current, apply) {
   const cfg = local.get('sync');
   if (!cfg) return null;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await api(cfg, '/repos/' + cfg.repo + FILE);
+    const base = local.get('base');
+    const clean = base && equal(base, current());
+    const r = await api(cfg, '/repos/' + cfg.repo + FILE, clean && etag && etagBase === cfg.repo ? { headers: { 'If-None-Match': etag } } : {});
+    if (r.status === 304) { local.set('synced', Date.now()); return { conflicts: 0 }; }
     let remote = null, sha;
     if (r.ok) {
       const j = await r.json();
       sha = j.sha;
+      // Right after a save GitHub can briefly serve the version before it. Taking that would undo the edit.
+      if (Date.now() - (replaced.get(sha) || 0) < 30e3) return { conflicts: 0, stale: true };
+      etag = r.headers.get('etag'); etagBase = cfg.repo;
       let text = j.content ? dec(j.content) : '';
       if (!text) { // files over 1 MB come without content
         const b = await api(cfg, '/repos/' + cfg.repo + '/git/blobs/' + sha);
-        if (!b.ok) throw new SyncError('GitHub не отдал файл CV. Правки сохранены здесь.');
+        if (!b.ok) throw new SyncError('GitHub did not return the CV file. Your edits are saved here.');
         text = dec((await b.json()).content);
       }
       try { remote = JSON.parse(text); } catch { /* reported below */ }
-      if (!isState(remote)) throw new SyncError('Файл в хранилище повреждён. Ничего не меняю.');
-    } else if (r.status !== 404) throw new SyncError('GitHub ответил ошибкой ' + r.status + '. Правки сохранены здесь.');
+      if (!isState(remote)) throw new SyncError('The CV file in the repository is damaged. Nothing was changed.');
+    } else if (r.status !== 404) throw new SyncError('GitHub returned error ' + r.status + '. Your edits are saved here.');
 
     const conflicts = [];
+    let pushed = false;
     const mine = clone(current());
     let next = mine;
     if (remote) {
       next = repair(merge(local.get('base') || initialState(), mine, remote, conflicts));
-      if (conflicts.length) await snapshot(remote, 'Другое устройство, до слияния');
-      if (!equal(next, mine)) { await snapshot(mine, 'Перед синхронизацией'); await apply(next, mine); }
+      if (conflicts.length) await snapshot(remote, 'Other device, before merging');
+      if (!equal(next, mine)) { if (Date.now() - lastSnap > 10 * 60e3) { lastSnap = Date.now(); await snapshot(mine, 'Before sync'); } await apply(next, mine); }
     }
     if (!remote || !equal(next, remote)) {
       const w = await api(cfg, '/repos/' + cfg.repo + FILE, { method: 'PUT', body: JSON.stringify({ message: 'CV ' + new Date().toISOString(), content: enc(JSON.stringify(next)), ...(sha ? { sha } : {}) }) });
       if (w.status === 409 || w.status === 422) { local.set('base', remote || local.get('base')); continue; } // someone else saved first
-      if (!w.ok) throw new SyncError(w.status === 403 || w.status === 404 ? 'У ключа нет права записи (Contents: Read and write).' : 'GitHub ответил ошибкой ' + w.status + '.');
+      if (!w.ok) throw new SyncError(w.status === 403 || w.status === 404 ? 'The key cannot write (it needs Contents: Read and write).' : 'GitHub returned error ' + w.status + '.');
+      const saved = (await w.json()).content?.sha;
+      if (sha && sha !== saved) replaced.set(sha, Date.now());
+      if (saved) replaced.delete(saved);
+      etag = null; pushed = true;
     }
     local.set('base', next);
     local.set('synced', Date.now());
-    return { conflicts: conflicts.length };
+    return { conflicts: conflicts.length, pushed };
   }
-  throw new SyncError('Другое устройство сохраняет одновременно. Попробую позже.');
+  throw new SyncError('Another device is saving at the same time. Will try again.');
 }

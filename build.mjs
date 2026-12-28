@@ -3,7 +3,8 @@ import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const r = await build({ entryPoints: ['src/app.js'], bundle: true, minify: true, write: false, format: 'iife', target: ['safari16', 'chrome110'], loader: { '.ttf': 'base64' }, legalComments: 'none', charset: 'ascii', define: { 'import.meta.url': '"about:blank"' }, external: ['canvas', 'fs', 'url', 'module'], logLevel: 'warning' });
-const js = r.outputFiles[0].text, css = readFileSync('src/style.css', 'utf8');
+const js = r.outputFiles[0].text, font = (f) => 'data:font/woff2;base64,' + readFileSync(`src/fonts/${f}.woff2`).toString('base64'),
+  css = readFileSync('src/style.css', 'utf8').replace('FONT_R', font('Regular')).replace('FONT_B', font('Bold')).replace('FONT_I', font('It'));
 const html = readFileSync('src/index.html', 'utf8').replace('/*CSS*/', () => css);
 const head = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">

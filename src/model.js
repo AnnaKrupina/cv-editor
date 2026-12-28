@@ -3,15 +3,15 @@
 export const TYPES = ['experience', 'skills', 'projects', 'education', 'languages', 'certificates', 'development', 'interests', 'other'];
 
 export const TYPE_UI = {
-  experience: ['Опыт работы', 'Должность', 'Компания'],
-  skills: ['Навыки', 'Группа навыков (можно пусто)', null],
-  projects: ['Проекты', 'Название', 'Организация'],
-  education: ['Образование', 'Степень, направление', 'Учебное заведение'],
-  languages: ['Языки', 'Язык', null],
-  certificates: ['Сертификаты', 'Название', 'Кто выдал'],
-  development: ['Курсы и развитие', 'Название', 'Организация'],
-  interests: ['Интересы', 'Заголовок (можно пусто)', null],
-  other: ['Другое', 'Заголовок (можно пусто)', 'Организация'],
+  experience: ['Experience', 'Job title', 'Company'],
+  skills: ['Skills', 'Skill group (optional)', null],
+  projects: ['Projects', 'Title', 'Organisation'],
+  education: ['Education', 'Degree, field', 'School'],
+  languages: ['Languages', 'Language', null],
+  certificates: ['Certificates', 'Title', 'Issued by'],
+  development: ['Professional development', 'Title', 'Organisation'],
+  interests: ['Interests', 'Title (optional)', null],
+  other: ['Other', 'Title (optional)', 'Organisation'],
 };
 
 export const SECTION_TITLES = {
@@ -44,9 +44,9 @@ export function initialState() {
     photo: null,
     items: {},
     versions: {
-      pl: newVersion('Польша PL', 'pl'),
-      plen: newVersion('Польша EN', 'en'),
-      fel: newVersion('Фелоушипы', 'en', FELLOW, false),
+      pl: newVersion('Poland PL', 'pl'),
+      plen: newVersion('Poland EN', 'en'),
+      fel: newVersion('Fellowships', 'en', FELLOW, false),
     },
     versionOrder: ['pl', 'plen', 'fel'],
   };
@@ -122,10 +122,24 @@ export function merge(base, local, remote, conflicts = [], path = '') {
   return clone(local);
 }
 
+// Default version names from the first release, renamed when the interface became English.
+const OLD_NAMES = { 'Польша PL': 'Poland PL', 'Польша EN': 'Poland EN', 'Фелоушипы': 'Fellowships' };
+
 /** Merge can leave a version listed but gone, or present but unlisted. */
 export function repair(s) {
+  for (const v of Object.values(s.versions)) v.name = OLD_NAMES[v.name] || v.name;
   s.versionOrder = s.versionOrder.filter((id) => s.versions[id]);
   for (const id of Object.keys(s.versions)) if (!s.versionOrder.includes(id)) s.versionOrder.push(id);
-  if (!s.versionOrder.length) { s.versions.pl = newVersion('Польша PL', 'pl'); s.versionOrder = ['pl']; }
+  if (!s.versionOrder.length) { s.versions.pl = newVersion('Poland PL', 'pl'); s.versionOrder = ['pl']; }
   return s;
+}
+
+/** Make `target` equal to `src` while keeping the same nested objects, which open screens still point at. */
+export function assignDeep(target, src) {
+  for (const k of Object.keys(target)) if (!(k in src)) delete target[k];
+  for (const k of Object.keys(src)) {
+    if (isObj(target[k]) && isObj(src[k])) assignDeep(target[k], src[k]);
+    else target[k] = clone(src[k]);
+  }
+  return target;
 }
