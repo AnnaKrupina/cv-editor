@@ -31,12 +31,12 @@ header{grid-area:1/1;display:flex;align-items:center;gap:4px;background:#fff;bor
 .cv{--dark:#1c2230;--on:#fff;--onmut:#c3c8d4;--onlnk:#9cc2ff;--accent:#ffb703;--ink:#161a23;--k:1;--fs:10.400pt;font-family:Sheet,SheetMore,sans-serif;font-weight:400;font-variant-ligatures:none;font-kerning:normal;text-rendering:geometricPrecision;overflow-wrap:break-word;color:#2a2d35}
 #paper{position:relative;width:793.700px;transform-origin:0 0;line-height:1.400}
 .back div{position:absolute;left:0}.white{right:0;background:#fff;box-shadow:0 1px 10px #0002}.panel{width:202pt;background:var(--dark)}
-.pic{position:absolute;top:36pt;width:112pt;height:112pt;border-radius:50%;overflow:hidden}.pic img{width:100%;height:100%;display:block}
+.pic{position:absolute;top:20pt;width:150pt;height:150pt;border-radius:50%;overflow:hidden}.pic img{width:100%;height:100%;display:block}
 .pic{padding:0;min-height:0;background:none;border:0;cursor:pointer}.pic:hover{background:none}.pic.empty{display:grid;align-content:center;justify-items:center;border:1.500pt dashed currentColor;border-color:color-mix(in srgb,currentColor 55%,transparent);color:var(--on);font:500 11pt/1.300 system-ui,-apple-system,"Segoe UI",sans-serif;background:color-mix(in srgb,currentColor 8%,transparent)}.pic.empty b{font-weight:300;font-size:30pt;line-height:1}#paper:not(.edit) .pic.empty{font-size:18pt}.pic.empty:hover,.dropping .pic{background:color-mix(in srgb,currentColor 18%,transparent)}.dropping .pic{outline:3pt solid var(--accent);outline-offset:2pt}
 .unit{position:relative}
 #paper>.side,#paper>.main{position:absolute;top:0;padding-top:36pt;--u:calc(1pt*var(--k));font-size:var(--fs);line-height:calc(1.300 + .1*var(--k))}
 /* The side column has three sizes (heading, entry title, text) and one line step for everything in it. */
-#paper>.side{left:22pt;width:168pt;color:var(--on);--step:calc(14.200pt + var(--u)*1.800);line-height:var(--step)}#paper>.side .pic{left:23pt}#paper.withphoto>.side{padding-top:176pt}
+#paper>.side{left:22pt;width:168pt;color:var(--on);--step:calc(14.200pt + var(--u)*1.800);line-height:var(--step)}#paper>.side .pic{left:4pt}#paper.withphoto>.side{padding-top:187pt}
 #paper>.main{left:217pt;width:363pt;padding-top:17pt;line-height:calc(1.250 + .1*var(--k))}
 .names{margin-bottom:5pt}.name{font-family:Sheet,SheetMore,sans-serif;font-weight:600;font-size:36pt;line-height:1;white-space:nowrap;color:var(--ink);margin-left:-.500pt}.role{font-size:17pt;line-height:1.200;font-weight:600;margin-top:3pt;color:var(--ink)}
 .wide{margin-left:-172pt;margin-right:23pt}

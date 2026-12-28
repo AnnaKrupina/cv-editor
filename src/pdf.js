@@ -108,7 +108,21 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     if (b.width) p.drawSvgPath(ICONS[e.dataset.icon], { x: X(b.left), y, scale: ((b.width / z) * PT) / 24, color: colour(getComputedStyle(e).color), borderWidth: 0 });
   }
   const use = async (face) => (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
+  // Each entry also carries its text as one piece, for programs that go by position and would mix the two columns.
+  const entryOf = (l) => l.box.closest('.unit.entry'), mark = (p, o, ...a) => p.pushOperators(PDFOperator.of(o, a));
+  const said = (s) => s.text.replace(/[\s\u00a0]+/g, ' ').normalize('NFC');
+  for (const l of all) if (entryOf(l) && !/\s$/.test(l.spans.at(-1).text)) { // letters and the piece must agree, so each line ends in a space
+    const r = document.createRange(), last = l.spans.at(-1); r.selectNodeContents(l.box);
+    l.spans.push({ ...last, text: ' ', x: Math.max(last.x, ...[...r.getClientRects()].filter((b) => Math.abs(b.top - l.top) < 3).map((b) => b.right)) });
+  }
+  let open = null;
   for (const l of all) {
+    const own = entryOf(l), [at] = where(l.top);
+    if (open && open.own !== own) { mark(open.p, 'EMC'); open = null; }
+    if (own && !open) {
+      const words = all.filter((x) => entryOf(x) === own).map((x) => x.spans.map(said).join('')).join('');
+      open = { own, p: at }; mark(at, 'BDC', PDFName.of('Span'), `<</ActualText ${PDFHexString.fromText(words)}>>`);
+    }
     const css = getComputedStyle(l.box), w = +css.fontWeight, it = css.fontStyle === 'italic';
     const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT; let ink = css.color, c = colour(ink);
     const [p, top] = where(l.top), box = (await use(main)).embedder.font, y = top - ((l.height / z) * PT * box.ascent) / (box.ascent - box.descent);
@@ -123,7 +137,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     };
     for (const s of l.spans) {
       if ((s.ink || css.color) !== ink) { close(); ink = s.ink || css.color; c = colour(ink); }
-      let text = s.text.replace(/[\s\u00a0]+/g, ' ').normalize('NFC'), want = X(s.x);
+      let text = said(s), want = X(s.x);
       if (css.textTransform === 'uppercase') text = text.toUpperCase();
       for (const part of text.match(/./gsu).reduce((a, ch) => { const f = fontOf(main).hasGlyphForCodePoint(ch.codePointAt(0)) ? main : 'F'; if (a.at(-1)?.f === f) a.at(-1).t += ch; else a.push({ f, t: ch }); return a; }, [])) {
         const font = await use(part.f), fk = font.embedder.font, k = 1000 / fk.unitsPerEm;
@@ -142,6 +156,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     }
     close();
   }
+  if (open) mark(open.p, 'EMC');
   // Underlines, as the style sheet has them, under each line of the text.
   for (const e of sheet.querySelectorAll('[data-href]')) {
     const css = getComputedStyle(e), em = parseFloat(css.fontSize) * PT;
