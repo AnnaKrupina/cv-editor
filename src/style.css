@@ -39,7 +39,8 @@ header{grid-area:1/1;display:flex;align-items:center;gap:4px;background:#fff;bor
 .rich{margin:0;padding:0;list-style:none}.rich li{position:relative}.rich li::marker{content:""}.rich li+li{margin-top:calc(var(--u)*2.500)}.side .rich li+li{margin-top:0}
 .dots li:not(:only-child){padding-left:.9em}.dots li:not(:only-child)::after{content:"";position:absolute;left:.1em;top:.58em;width:.24em;height:.24em;border-radius:50%;background:currentColor}
 #paper .rich{text-wrap:pretty}
-.languages .entry{display:flex;align-items:baseline;gap:6pt}.languages .t{min-width:52pt}.inside .languages .entry+.entry{margin-top:0}.side .languages .val{color:var(--onmut)}
+.languages .entry{display:flex;align-items:baseline;gap:6pt}.languages .t{min-width:52pt}.inside .languages .entry+.entry{margin-top:0}/* year and issuer of a certificate share a line */
+.side .certificates .meta{display:flex;column-gap:8pt}.side .languages .val{color:var(--onmut)}
 .clause{position:absolute;left:224pt;width:343pt;bottom:25pt;font-size:8pt;line-height:1.300;color:#666a75}
 .limit{display:none}.long .limit{display:block;position:absolute;left:0;right:0;top:var(--end);border-top:2px dashed var(--bad);color:var(--bad);font-size:11px;padding:2px 12px;text-align:right;z-index:3}
 .over{box-shadow:0 0 0 4px var(--badsoft);background:var(--badsoft)}.side .over,.side .over *{color:#8c1a11!important}
