@@ -57,24 +57,33 @@ const enc = (s) => { const b = new TextEncoder().encode(s); let r = ''; for (let
 const dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
 
 export class SyncError extends Error {}
+/** GitHub does not accept the key any more; trying again does not help. */
+export class KeyError extends SyncError {}
 
 async function api(cfg, path, init = {}) {
   let r;
   try {
     r = await fetch('https://api.github.com' + path, { ...init, cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + cfg.token, ...(init.headers || {}) } });
   } catch { throw new SyncError('No connection to GitHub. Your edits are saved on this device.'); }
-  if (r.status === 401) throw new SyncError('GitHub rejected the key: it is wrong or has expired.');
+  if (r.status === 401) throw new KeyError('GitHub rejected the key: it is wrong or has expired.');
   return r;
 }
 
 export async function connect(token, repo) {
   const cfg = { token: token.trim(), repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '') };
+  if (!cfg.token) throw new SyncError('Paste the access key first.');
+  if (!cfg.repo) {
+    // A key made for one private repository names it by itself.
+    const l = await api(cfg, '/user/repos?visibility=private&per_page=3'), found = l.ok ? await l.json() : [];
+    if (!Array.isArray(found) || found.length !== 1) throw new SyncError('Enter the repository as login/name.');
+    cfg.repo = found[0].full_name;
+  }
   if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) throw new SyncError('Enter the repository as login/name.');
   const r = await api(cfg, '/repos/' + cfg.repo);
   if (!r.ok) throw new SyncError('Repository not found, or the key has no access to it.');
   if ((await r.json()).private !== true) throw new SyncError('This repository is public, so your CV was not sent. Make it private first.');
+  if (local.get('sync')?.repo !== cfg.repo) local.del('base');
   local.set('sync', cfg);
-  local.del('base');
   return cfg;
 }
 
@@ -125,7 +134,7 @@ export async function sync(current, apply) {
     if (!remote || !equal(next, remote)) {
       const w = await api(cfg, '/repos/' + cfg.repo + FILE, { method: 'PUT', body: JSON.stringify({ message: 'CV ' + new Date().toISOString(), content: enc(JSON.stringify(next)), ...(sha ? { sha } : {}) }) });
       if (w.status === 409 || w.status === 422) { local.set('base', remote || local.get('base')); continue; } // someone else saved first
-      if (!w.ok) throw new SyncError(w.status === 403 || w.status === 404 ? 'The key cannot write (it needs Contents: Read and write).' : 'GitHub returned error ' + w.status + '.');
+      if (!w.ok) throw new (w.status === 403 || w.status === 404 ? KeyError : SyncError)(w.status === 403 || w.status === 404 ? 'The key cannot write (it needs Contents: Read and write).' : 'GitHub returned error ' + w.status + '.');
       const saved = (await w.json()).content?.sha;
       if (sha && sha !== saved) replaced.set(sha, Date.now());
       if (saved) replaced.delete(saved);

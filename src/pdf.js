@@ -34,6 +34,9 @@ export async function cropPhoto(photo) {
   return c.toDataURL('image/jpeg', 0.9);
 }
 
+/** Reading order of the file: name, contact, the main column, then the rest of the side column and the consent. */
+const rank = (box) => (box.closest('.names') ? 0 : box.closest('[data-sec=contact]') ? 1 : box.closest('.main') ? 2 : box.closest('.side') ? 3 : 4);
+
 /** Pieces of text that sit on one line in one style: {text, spans:[{text, x}], top, height}. */
 function lines(root) {
   const out = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = document.createRange();
@@ -71,7 +74,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   doc.setTitle(title); doc.setAuthor(author); doc.setLanguage(lang); doc.setCreator('CV editor');
-  const all = lines(sheet), base = sheet.getBoundingClientRect(), z = base.width / A4.w;
+  const all = lines(sheet).map((l) => [rank(l.box), l]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), base = sheet.getBoundingClientRect(), z = base.width / A4.w;
   const X = (x) => ((x - base.left) / z) * PT;
   const page = Array.from({ length: pages }, () => doc.addPage([A4.w * PT, A4.h * PT]));
   const where = (top) => { const y = (top - base.top) / z, i = Math.min(pages - 1, Math.max(0, Math.floor(y / period))); return [page[i], (A4.h - (y - i * period)) * PT]; };

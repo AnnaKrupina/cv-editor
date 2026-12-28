@@ -7,4 +7,4 @@ A web app with no server: works offline, keeps data on the device and builds the
 - This repository holds code only and is public. Never put CV files here.
 - Sync writes `cv.json` to a separate private repository. It needs a fine-grained token with Contents: Read and write on that repository only.
 
-Libraries: pdf-lib and @pdf-lib/fontkit (MIT), Figtree and Source Sans 3 fonts (OFL 1.1).
+Libraries: pdf-lib, @pdf-lib/fontkit and qrcode-generator (MIT), jsQR (Apache-2.0), Figtree and Source Sans 3 fonts (OFL 1.1).

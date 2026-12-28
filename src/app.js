@@ -2,8 +2,9 @@ import {
   HAS_DATES, HAS_PLACE, RODO, SIDE, SECTION_TITLES, TYPES, TYPE_UI, assignDeep, clone, equal, initialState, isState, merge,
   newItem, orderedItems, other, repair, uid, value, wrongLang,
 } from './model.js';
-import { STATE_KEY, SyncError, connect, history, load, local, save, snapshot, sync } from './store.js';
+import { KeyError, STATE_KEY, SyncError, connect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
+import { pairText, qr, readPair } from './pair.js';
 import { layout } from './sheet.js';
 import { COLOURS, COLOUR_NAMES, palette } from './colours.js';
 
@@ -34,12 +35,12 @@ function h(tag, props, ...kids) {
 const btn = (label, onclick, cls = '', extra = {}) => h('button', { type: 'button', class: cls, onclick, ...extra }, label);
 
 let toastTimer;
-function toast(text, action, fn) {
+function toast(text, action, fn, ms = action ? 6000 : 4000) {
   const t = $('toast');
   t.replaceChildren(h('span', {}, text), action ? btn(action, () => { t.hidden = true; fn(); }) : '');
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, action ? 6000 : 4000);
+  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 function field(label, get, set, o = {}) {
   const id = 'f' + uid();
@@ -52,11 +53,6 @@ function field(label, get, set, o = {}) {
   el.addEventListener('input', () => { set(el.value); grow(); if (!o.free) touch(); });
   if (o.rows) requestAnimationFrame(grow);
   return h('div', { class: 'field' }, h('label', { htmlFor: id }, label), el);
-}
-function check(label, get, set, again) {
-  const c = h('input', { type: 'checkbox', checked: !!get() });
-  c.addEventListener('change', () => { set(c.checked); touch(); if (again) render(); });
-  return h('label', { class: 'check' }, c, h('span', {}, label));
 }
 function seg(options, cur, set, label) {
   return h('div', { class: 'seg', role: 'group', 'aria-label': label }, options.map(([v, t]) => btn(t, () => set(v), '', { 'aria-pressed': String(v === cur) })));
@@ -149,7 +145,51 @@ const styleBtns = () => h('span', { class: 'fmt' }, [['bold', h('b', {}, 'B'), '
 
 /** Text of an item as this version shows it. Editing writes this version's language, or its own text if it has one. */
 function bind(id, f) {
-  return [() => value(S.items[id], id, ver(), f), (x) => { const v = ver(); if (v.over[id]) v.over[id][f] = x; else S.items[id][f][v.lang] = x; }];
+  return [() => value(S.items[id], id, ver(), f), (x) => {
+    const v = ver(), it = S.items[id], own = v.over[id]?.[f] !== undefined;
+    remember(id, f);
+    // Another version prints this very text: it keeps it, and the edit becomes this version's own.
+    const shared = !own && !(it[f][other(v.lang)] && !it[f][v.lang]) && peers().some((p) => p.show[id] && p.over[id]?.[f] === undefined);
+    if (own || shared) v.over[id] = { ...v.over[id], [f]: x }; else it[f][v.lang] = x;
+  }];
+}
+
+/* ---------- the same text in other versions ---------- */
+// An edit changes only the version it is made in. Where another version in the same language still prints the old text,
+// one button makes the same change there. A text that already differs is never touched.
+const edited = new Map(); // what was edited since the editor was opened -> { ver, id, f, was: earlier texts, at, fresh }
+const peers = (id = ui.ver) => S.versionOrder.filter((x) => x !== id && S.versions[x].lang === S.versions[id].lang).map((x) => S.versions[x]);
+const OWN = { summary: (v) => v.summary, headline: (v) => v.headline, city: (v) => v.city ?? S.profile.city }; // texts of a version, not of an entry
+const textIn = (v, e) => (e.id ? (S.items[e.id] && v.show[e.id] ? value(S.items[e.id], e.id, v, e.f) : undefined) : OWN[e.f](v));
+function remember(id, f) {
+  const k = [ui.ver, id, f].join(' '), e = edited.get(k) || { ver: ui.ver, id, f, was: new Set(), at: 0 }, now = textIn(ver(), e);
+  if (Date.now() - e.at > 1500 && now !== undefined) e.was.add(now);
+  e.at = Date.now(); e.fresh = true;
+  edited.set(k, e);
+}
+/** Versions where the old text of these edits still stands: [[edit, version]]. */
+const behind = (list) => list.flatMap((e) => {
+  const from = S.versions[e.ver], now = from && textIn(from, e);
+  return now === undefined ? [] : peers(e.ver).filter((v) => { const t = textIn(v, e); return t !== undefined && t !== now && e.was.has(t); }).map((v) => [e, v]);
+});
+async function carry(list) {
+  if (dirty) await flush();
+  burst = 0;
+  const done = behind(list);
+  for (const [e, v] of done) {
+    const now = textIn(S.versions[e.ver], e);
+    if (e.id) v.over[e.id] = { ...v.over[e.id], [e.f]: now }; else v[e.f] = now;
+  }
+  if (!done.length) return;
+  touch(); await flush(); render();
+  removed(`Changed in ${places(done)}.`);
+}
+const places = (pairs) => { const n = [...new Set(pairs.map((p) => p[1].name))]; return n.length > 1 ? n.length + ' other versions' : n[0]; };
+function offer() {
+  const list = [...edited.values()].filter((e) => e.fresh);
+  list.forEach((e) => { e.fresh = false; });
+  const late = behind(list);
+  if (late.length) toast(`Changed in ${S.versions[late[0][0].ver].name}.`, `Change in ${places(late)} too`, () => carry(list), 12000);
 }
 const live = (tag, cls, get, extra = {}) => { const e = h(tag, { class: cls, 'data-live': true, ...extra }); e.reload = () => { e.textContent = get(); e.classList.toggle('none', !e.textContent); }; e.reload(); return e; };
 
@@ -223,7 +263,7 @@ function scheduleSync(ms) {
   const wait = ms !== 2000 ? ms : Math.max(Math.min(ms, waiting + 5000 - Date.now()), lastPush + PUSH_GAP - Date.now(), 0);
   syncTimer = setTimeout(() => runSync(), wait);
 }
-let syncing = null;
+let syncing = null, badKey = false;
 function runSync(loud) {
   if (!local.get('sync')) return Promise.resolve();
   clearTimeout(syncTimer); waiting = 0;
@@ -236,7 +276,7 @@ function runSync(loud) {
         fixUi(); if (!dirty) settled = clone(S);
         stalePdf(); showRemote(); await save(S);
       });
-      failed = false;
+      failed = badKey = false;
       if (r.pushed) lastPush = Date.now();
       if (!dirty) status(equal(local.get('base'), S) ? 'Synced' : 'Saved');
       if (r.conflicts) toast('The same text was edited on two devices. This one was kept; the other is in History.', 'History', () => { ui.open.history = true; openOver('menu'); });
@@ -244,7 +284,8 @@ function runSync(loud) {
     } catch (e) {
       failed = true;
       if (!(e instanceof SyncError)) console.error(e);
-      status(navigator.onLine ? 'Saved, not synced' : 'Saved, offline');
+      badKey = e instanceof KeyError;
+      status(badKey ? 'Not synced' : navigator.onLine ? 'Saved, not synced' : 'Saved, offline', badKey);
       if (loud) toast(e instanceof SyncError ? e.message : 'Sync failed. Your edits are saved here.');
     } finally {
       syncing = null;
@@ -282,10 +323,12 @@ const isOn = (sec) => !ver().off[sec] && shownIn(sec).length > 0;
 const same = (a, b) => !!a && !!b && key(a) === key(b);
 const key = (s) => [s.kind, s.id || s.sec || ''].join('-');
 
+// Start of each month's name in Polish and English, whatever its ending: styczeń, stycznia, January.
+const MONTH_WORDS = [/^(stycz|jan)/, /^(lut|feb)/, /^(mar[zc]|mar)/, /^(kwie|apr)/, /^(maj|may)/, /^(czerw|jun)/, /^(lip|jul)/, /^(sierp|aug)/, /^(wrze|sep)/, /^(pa[zź]|oct)/, /^(lis|nov)/, /^(gru|dec)/];
 /** "10.2025 – obecnie", typed as it reads, back to the start, end and "ongoing" of an entry. */
 function readDates(text) {
   const one = (s) => {
-    const t = s.trim().toLowerCase(), m = t.match(/^(\d{1,2})\s*[./-]\s*(\d{4})$/), w = t.match(/^([a-z]{3})[a-z]*\.?\s+(\d{4})$/), i = w ? MONTHS.findIndex((x) => x.toLowerCase() === w[1]) : -1;
+    const t = s.trim().toLowerCase(), m = t.match(/^(\d{1,2})\s*[./-]\s*(\d{4})$/), w = t.match(/^(\p{L}{3,})\.?\s+(\d{4})(?:\s*r\.?)?$/u), i = w ? MONTH_WORDS.findIndex((x) => x.test(w[1])) : -1;
     return m ? m[1].padStart(2, '0') + '/' + m[2] : i >= 0 ? String(i + 1).padStart(2, '0') + '/' + w[2] : s.trim();
   };
   const [a, ...b] = untie(text).split(/\s*[–—]\s*|\s+-\s*|\s*-\s+/), end = b.join(' – ').trim();
@@ -327,12 +370,12 @@ function section(sec, edit) {
     : (id) => [name(id), h('div', { class: 'meta' }, when(id), org(id)), text(id, side ? '' : 'dots')];
   let body;
   if (sec === 'contact') {
-    const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { ver().city = x; }, 'City']];
+    const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { remember('', 'city'); ver().city = x; }, 'City']];
     const links = S.profile.links.split('\n').filter((x) => x.trim());
     if (ui.newLink) links.push('');
     links.forEach((_, i) => rows.push([() => links[i], (x) => { links[i] = x; S.profile.links = links.filter((l) => l.trim()).join('\n'); }, 'Link', bare, url]));
     body = unit({ kind: 'contact' }, 'rows', 'entry', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined })));
-  } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { ver().summary = x; }, 'Two or three sentences about you', 'para')));
+  } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { remember('', 'summary'); ver().summary = x; }, 'Two or three sentences about you', 'para')));
   else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))));
   const head = unit({ kind: 'section', sec }, 'mh', 'heading', !side && sec !== 'contact' && h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec], 'h'));
   return h('section', { class: 'sec ' + (side || sec === 'contact' ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'contact' ? undefined : sec }, head, body);
@@ -340,7 +383,7 @@ function section(sec, edit) {
 /** Name and role. */
 function names(edit) {
   const T = (get, set, ph, cls) => (edit ? plainText(get, set, ph, cls, { lang: ver().lang }) : h('div', { class: cls }, tie(get())));
-  return h('div', { class: 'unit names', 'data-sel': 'head-', onfocusin: () => edit && select({ kind: 'head' }) }, T(() => S.profile.name, (x) => { S.profile.name = x; }, 'Full name', 'name'), T(() => ver().headline, (x) => { ver().headline = x; }, 'Role', 'role opt'));
+  return h('div', { class: 'unit names', 'data-sel': 'head-', onfocusin: () => edit && select({ kind: 'head' }) }, T(() => S.profile.name, (x) => { S.profile.name = x; }, 'Full name', 'name'), T(() => ver().headline, (x) => { remember('', 'headline'); ver().headline = x; }, 'Role', 'role opt'));
 }
 const sideSecs = () => ['contact', ...ver().sections.filter((s) => SIDE.has(s) && isOn(s))];
 const mainSecs = () => [...(!ver().off.summary && (ver().summary.trim() || wide.matches) ? ['summary'] : []), ...ver().sections.filter((s) => s !== 'summary' && !SIDE.has(s) && isOn(s))];
@@ -429,13 +472,15 @@ async function deliver(blob, name) {
 }
 
 let ready = null; // a finished file waiting for a second tap, as phones allow sharing only right after a tap
-async function exportPdf() {
+async function exportPdf(anyway) {
   if (ui.sel && wide.matches) { document.activeElement?.blur?.(); select(null); }
   await readyPhoto();
   drawSheet();
   if (fitted.over.length) { openOver('long'); return; }
   const paper = $('paper'), v = ver(), odd = missing([...paper.querySelectorAll('.side,.main,.clause')].map((e) => e.textContent).join(''));
   if (odd.length) { toast(`These characters cannot be printed: ${odd.slice(0, 5).join(' ')}. Replace them first.`); return; }
+  const foreign = Object.keys(S.items).filter((id) => v.show[id] && isOn(home(id)) && wrongLang(S.items[id], id, v));
+  if (foreign.length && anyway !== true) { toast(`Still in ${LANG[other(v.lang)]}: ${foreign.map(itemName).join(', ')}.`, 'PDF anyway', () => exportPdf(true), 12000); return; }
   const mark = JSON.stringify([ui.ver, S]);
   try {
     if (ready?.mark !== mark) ready = { mark, blob: await makePdf(paper, { pages: fitted.pages, period: fitted.period, title: `${S.profile.name} CV`.trim(), author: S.profile.name, lang: v.lang }) };
@@ -445,7 +490,14 @@ async function exportPdf() {
 
 /* ---------- changes to the structure ---------- */
 function hideItem(id) { delete ver().show[id]; if (ui.sel?.id === id) ui.sel = null; closePop(); touch(); render(); removed('Hidden in this version.'); }
-function showItem(id) { ver().show[id] = true; delete ver().off[home(id)]; closePop(); touch(); render(); }
+/** An entry this version has never placed goes among the others by its start date, newest first. */
+function place(id) {
+  const v = ver(), sec = home(id), at = (x) => { const m = S.items[x].start.match(/^(\d{2})\/(\d{4})$/); return m ? m[2] + m[1] : ''; };
+  if (!HAS_DATES.has(sec) || !at(id) || v.order[sec]?.includes(id)) return;
+  const ids = orderedItems(S, v, sec).filter((x) => x !== id), i = ids.findIndex((x) => v.show[x] && at(x) && at(x) <= at(id));
+  if (i >= 0) v.order[sec] = [...ids.slice(0, i), id, ...ids.slice(i)];
+}
+function showItem(id) { place(id); ver().show[id] = true; delete ver().off[home(id)]; closePop(); touch(); render(); }
 function hideSection(sec) { ver().off[sec] = true; ui.sel = null; ui.zoom = null; closePop(); touch(); render(); removed('Section hidden.'); }
 function showSection(sec) { delete ver().off[sec]; touch(); render(); }
 function addItem(type, after) {
@@ -479,6 +531,7 @@ function dropEmpty(sel) {
 function select(sel) {
   if (same(ui.sel, sel)) return;
   const dropped = dropEmpty(ui.sel);
+  offer();
   ui.sel = sel;
   if (ui.newLink && sel?.kind !== 'contact') { ui.newLink = false; if (!sel) drawSheet(); }
   document.querySelectorAll('.unit.sel').forEach((e) => e.classList.remove('sel'));
@@ -580,16 +633,14 @@ function details(sel) {
   const v = ver();
   if (sel.kind === 'item') {
     const id = sel.id, it = S.items[id];
-    const shared = S.versionOrder.filter((x) => x !== ui.ver && S.versions[x].show[id] && !v.over[id] && !S.versions[x].over[id] && S.versions[x].lang === v.lang).map((x) => S.versions[x].name);
+    const mine = [...edited.values()].filter((e) => e.id === id && e.ver === ui.ver), late = behind(mine);
     const ids = shownIn(home(id)), i = ids.indexOf(id), step = (d) => { moveItem(id, d); openPop(sel); };
     return [
       !wide.matches && h('div', { class: 'btns three' }, btn('Hide', () => hideItem(id)), btn('Move up', () => step(-1), '', { disabled: i < 1 }), btn('Move down', () => step(1), '', { disabled: i > ids.length - 2 })),
       wrongLang(it, id, v) && h('p', { class: 'note' }, `This is the ${LANG[other(v.lang)]} text. What you type becomes the ${LANG[v.lang]} one.`),
       HAS_DATES.has(it.type) && field('Link', () => S.items[id]?.link, (x) => { S.items[id].link = x; }, { plain: true, inputMode: 'url' }),
       HAS_PLACE.has(it.type) && field('City', ...bind(id, 'place'), { lang: v.lang }),
-      (shared.length > 0 || v.over[id]) && check(shared.length ? `Separate text here (now shared with ${shared.join(', ')})` : 'Separate text in this version', () => v.over[id], (on) => {
-        if (on) v.over[id] = Object.fromEntries(['title', 'org', 'place', 'text'].map((f) => [f, value(it, id, v, f)])); else delete v.over[id];
-      }, true),
+      late.length > 0 && btn(`Change in ${places(late)} too`, () => { closePop(); carry(mine); }),
       btn('Delete from all versions', () => { removeItem(id); ui.sel = null; closePop(); touch(); render(); removed('Deleted from all versions.'); }, 'danger'),
     ];
   }
@@ -642,7 +693,7 @@ function closePop() { ui.pop = null; const p = $('pop'); p.hidden = true; p.repl
 
 /* ---------- phone: one section of the CV on the whole screen, typed on directly ---------- */
 function openZoom(sec) { $('toast').hidden = true; ui.zoom = sec; ui.sel = null; drawZoom(); $('zoom').scrollTop = 0; }
-function closeZoom() { $('toast').hidden = true; document.activeElement?.blur?.(); if (dropEmpty(ui.sel)) touch(); ui.zoom = null; ui.sel = null; ui.newLink = false; render(); }
+function closeZoom() { $('toast').hidden = true; document.activeElement?.blur?.(); if (dropEmpty(ui.sel)) touch(); ui.zoom = null; ui.sel = null; ui.newLink = false; render(); offer(); }
 function drawZoom() {
   const sec = ui.zoom, box = $('zoom'), y = box.scrollTop;
   box.hidden = !sec || wide.matches;
@@ -719,8 +770,41 @@ function copyVersion() {
   touch(); setVersion(id);
   ui.over = 'menu'; render(); $('over').querySelector('input')?.select();
 }
+/** Connecting: a computer takes the key as text; a phone or tablet takes a photo of the code on a connected device. */
+async function join(token, repo) {
+  try { await connect(token, repo); await runSync(true); ui.open.pair = 0; render(); } catch (e) { toast(e instanceof SyncError ? e.message : 'Could not connect.'); }
+}
+function scan() {
+  const pick = h('input', { type: 'file', accept: 'image/*', id: 'pick', hidden: true });
+  if (mobile) pick.setAttribute('capture', 'environment');
+  $('pick')?.remove(); document.body.append(pick);
+  pick.addEventListener('change', async () => {
+    const f = pick.files[0];
+    pick.remove();
+    if (!f) return;
+    const key = await readPair(f).catch(() => null);
+    if (key) await join(key.token, key.repo); else toast('No code found in this photo. Move closer and try again.');
+  });
+  pick.click();
+}
+const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?name=CV%20editor&expires_in=366&contents=write';
+const site = (cfg) => (/^https/.test(location.protocol) ? location.origin + location.pathname : `https://${cfg.repo.split('/')[0].toLowerCase()}.github.io/cv-editor/`);
+function devices(cfg, when) {
+  const f = { token: '', repo: cfg?.repo || '' };
+  const enter = [mobile && h('div', { class: 'btns' }, btn('Scan code', scan, 'main')),
+    field('Access key', () => '', (x) => { f.token = x; }, { type: 'password', plain: true, free: true }),
+    !cfg && field('Private GitHub repository', () => '', (x) => { f.repo = x; }, { free: true, placeholder: 'login/name', plain: true }),
+    h('div', { class: 'btns' }, btn('Connect', () => join(f.token, f.repo), mobile ? '' : 'main'), !mobile && h('a', { class: 'link', href: KEY_PAGE, target: '_blank', rel: 'noopener noreferrer' }, 'Make a key on GitHub'))];
+  if (!cfg) return enter;
+  const step = ui.open.pair || 0, go = (n) => () => { ui.open.pair = n; render(); };
+  return [h('p', { class: 'note' }, badKey ? `GitHub no longer accepts the key for ${cfg.repo}.` : `Connected to ${cfg.repo}.` + (when('synced') ? ` Last synced ${when('synced')}.` : '')),
+    badKey && enter,
+    step === 1 && h('div', { class: 'pair' }, h('b', {}, '1. Open the editor on the phone'), qr(site(cfg)), h('small', {}, site(cfg)), h('div', { class: 'btns' }, btn('Next', go(2), 'main'), btn('Cancel', go(0)))),
+    step === 2 && h('div', { class: 'pair' }, h('b', {}, '2. On the phone: Menu, Scan code'), qr(pairText(cfg)), h('small', {}, 'Private: this code opens your CV.'), h('div', { class: 'btns' }, btn('Done', go(0), 'main'), btn('Back', go(1)))),
+    !step && h('div', { class: 'btns' }, !badKey && btn('Connect another device', go(1)), !badKey && btn('Sync now', async () => { await runSync(true); render(); }), btn('Disconnect here', () => { local.del('sync'); local.del('base'); badKey = false; render(); toast('Disconnected. Your CV is still on this device.'); }))];
+}
 function menuScreen() {
-  const cfg = local.get('sync'), f = { token: '', repo: '' };
+  const cfg = local.get('sync');
   const file = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', hidden: true });
   file.addEventListener('change', async () => {
     if (!file.files[0]) return;
@@ -735,17 +819,14 @@ function menuScreen() {
   if (ui.open.history) history().then((l) => hist.replaceChildren(...(l.length ? l.map((s) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, new Date(s.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })), h('small', {}, s.why)), btn('Restore', async () => { await replaceState(s.state, 'Before restoring'); ui.over = null; render(); toast('Restored.'); }))) : [h('p', { class: 'note' }, 'Nothing here yet.')])));
   const when = (k) => local.get(k) && new Date(local.get(k)).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const part = (title, ...kids) => h('section', { class: 'part' }, h('h2', {}, title), kids);
-  const v = ver(), gone = TYPES.filter((t) => !isOn(t));
+  const v = ver(), gone = TYPES.filter((t) => !isOn(t)), other = part('Other devices', devices(cfg, when)), bare = !cfg && !Object.keys(S.items).length;
   return [
+    bare && other, // nothing here yet: the CV is most likely on another device
     part('Sections', h('div', { class: 'btns' }, v.off.summary && btn('Show ' + SECTION_TITLES[v.lang].summary, () => { ui.over = null; showSection('summary'); }), !v.photo && btn('Show photo', () => { v.photo = true; ui.over = null; touch(); render(); }), !v.rodo && btn('Show consent', () => { v.rodo = true; ui.over = null; touch(); render(); }),
       gone.map((t) => btn((v.off[t] ? 'Show ' : 'Add ') + secTitle(t), () => { ui.over = null; if (v.off[t] && shownIn(t).length) showSection(t); else if (hiddenIn(t).length) { hiddenIn(t).forEach((id) => { v.show[id] = true; }); showSection(t); } else { addItem(t); } })))),
     part('Colours', h('div', { class: 'btns' }, btn('Change colours', () => { ui.over = null; render(); openPop({ kind: 'colours' }, { left: innerWidth, bottom: 60 }); $('stage').scrollTop = 0; }))),
     part('This version', versionTools()),
-    part('Other devices', cfg ? [h('p', { class: 'note' }, `Connected to ${cfg.repo}.` + (when('synced') ? ` Last synced ${when('synced')}.` : '')),
-      h('div', { class: 'btns' }, btn('Sync now', async () => { await runSync(true); render(); }), btn('Disconnect here', () => { local.del('sync'); local.del('base'); render(); toast('Disconnected. Your CV is still on this device.'); }))]
-      : [field('Private GitHub repository', () => '', (x) => { f.repo = x; }, { free: true, placeholder: 'login/name', plain: true }),
-        field('Access key', () => '', (x) => { f.token = x; }, { type: 'password', plain: true, free: true }),
-        h('div', { class: 'btns' }, btn('Connect', async () => { try { await connect(f.token, f.repo); await runSync(true); render(); } catch (e) { toast(e instanceof SyncError ? e.message : 'Could not connect.'); } }, 'main'))]),
+    !bare && other,
     part('Backup', when('backup') && h('p', { class: 'note' }, 'Last saved ' + when('backup') + '.'),
       h('div', { class: 'btns' }, btn('Save backup', async () => { if (await deliver(new Blob([JSON.stringify(S)], { type: 'application/json' }), 'cv-backup-' + new Date().toISOString().slice(0, 10) + '.json')) { local.set('backup', Date.now()); render(); } }), btn('Load backup', () => file.click())), file),
     part('History', ui.open.history ? hist : h('div', { class: 'btns' }, btn('Show earlier versions', () => { ui.open.history = true; render(); }))),
@@ -760,6 +841,7 @@ function longScreen() {
 }
 function openOver(x) { if (!wide.matches && ui.sel) select(null); closePop(); hideTools(); ui.over = x; render(); $('over').scrollTop = 0; }
 function drawOver() {
+  if (ui.over !== 'menu') ui.open.pair = 0;
   const o = $('over'), y = o.scrollTop, x = ui.over;
   o.hidden = !x; $('veil').hidden = o.hidden;
   o.classList.toggle('sheetlong', x === 'long');
@@ -770,7 +852,7 @@ function drawOver() {
 }
 
 /* ---------- frame ---------- */
-function setVersion(id) { dropEmpty(ui.sel); ui.ver = id; ui.zoom = null; ui.sel = null; closePop(); local.set('ver', id); render(); $('stage').scrollTop = 0; }
+function setVersion(id) { dropEmpty(ui.sel); offer(); ui.ver = id; ui.zoom = null; ui.sel = null; closePop(); local.set('ver', id); render(); $('stage').scrollTop = 0; }
 function bar() {
   const list = S.versionOrder.map((id) => [id, S.versions[id].name || 'Untitled']);
   if (wide.matches) { $('versions').replaceChildren(...list.map(([id, name]) => btn(name, () => setVersion(id), '', { 'aria-pressed': String(id === ui.ver) }))); return; }
@@ -835,7 +917,7 @@ async function start() {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ') { e.preventDefault(); undo(); }
   });
   $('undo').addEventListener('click', undo);
-  $('pdf').addEventListener('click', exportPdf);
+  $('pdf').addEventListener('click', () => exportPdf());
   $('menu').addEventListener('click', () => openOver('menu'));
   $('long').addEventListener('click', () => openOver('long'));
   $('addphoto').addEventListener('click', pickPhoto);
