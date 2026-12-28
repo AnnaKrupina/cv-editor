@@ -543,10 +543,12 @@ function section(sec, edit) {
   const R = (get, set, ph, cls = '') => (edit ? richText(get, set, ph, cls, { lang: L }) : h('ul', { class: 'rich ' + cls }, get().split('\n').map((l) => l.replace(/^\s*[-–•]\s+/, '')).filter((l) => l.trim()).map((l) => h('li', {}, styled(tie(l))))));
   const unit = (sel, cls, kind, ...kids) => h('div', { class: `unit ${cls}${edit && same(ui.sel, sel) ? ' sel' : ''}`, 'data-sel': key(sel), 'data-unit': kind, 'data-drag': kind === 'entry' || kind === 'row' ? sel.id : undefined, onfocusin: () => edit && select(sel) }, kids);
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
-  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id, href: linkAt(id) === 'org' ? url(S.items[id].link) : undefined }), goes(id, 'org'), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
+  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id, href: linkAt(id) === 'org' ? url(S.items[id].link) : undefined }), goes(id, 'org'), plus(id, 'org'), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
   const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id, href: linkAt(id) === 'title' ? url(S.items[id].link) : undefined });
   // The link of an entry: the same chain in every entry, right after the company's name (or after the title without one). Both open it.
-  const goes = (id, where) => linkAt(id) === where && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), 'data-href': url(S.items[id].link), onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, icon('link'));
+  const goes = (id, where) => linkAt(id) === where && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), 'data-href': url(S.items[id].link), onmousedown: keepFocus, onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, '\u00a0', icon('link'));
+  // An entry without a link has a button in the same place. It is on the screen only and takes no room on the sheet.
+  const plus = (id, where) => edit && wide.matches && LINKED(id) && !linkAt(id) && (where === 'org') === !!value(S.items[id], id, ver(), 'org').trim() && h('button', { type: 'button', class: 'pluslink', 'data-ui': true, 'aria-label': 'Add link: ' + itemName(id), onmousedown: keepFocus, onclick: (e) => { e.stopPropagation(); openLinkCard(id); } }, '+ Link');
   const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
@@ -555,7 +557,7 @@ function section(sec, edit) {
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
   // The title alone, then where, then when, then what was done.
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
-    : (id) => [linkAt(id) === 'title' ? h('div', { class: 'titleline' }, name(id), goes(id, 'title')) : name(id), h('div', { class: 'meta' }, sec === 'certificates' ? [when(id), org(id)] : [org(id), when(id)]), web(id), text(id, side ? '' : 'dots')];
+    : (id) => [linkAt(id) === 'title' || (edit && wide.matches && LINKED(id) && !linkAt(id) && !value(S.items[id], id, ver(), 'org').trim()) ? h('div', { class: 'titleline' }, name(id), goes(id, 'title'), plus(id, 'title')) : name(id), h('div', { class: 'meta' }, sec === 'certificates' ? [when(id), org(id)] : [org(id), when(id)]), web(id), text(id, side ? '' : 'dots')];
   let body;
   if (sec === 'contact') {
     const ids = contactIds(); if (ui.newLink) ids.push('');
