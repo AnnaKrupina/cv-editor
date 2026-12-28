@@ -72,6 +72,10 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   const where = (top) => { const y = (top - base.top) / z, i = Math.min(pages - 1, Math.max(0, Math.floor(y / period))); return [page[i], (A4.h - (y - i * period)) * PT]; };
   const fonts = {};
 
+  for (const e of sheet.querySelectorAll('[data-fill]')) {
+    const b = e.getBoundingClientRect(), [p, y] = where(b.top), ht = (b.height / z) * PT;
+    p.drawRectangle({ x: X(b.left), y: y - ht, width: (b.width / z) * PT, height: ht, color: colour(getComputedStyle(e).backgroundColor) });
+  }
   const img = sheet.querySelector('.pic img');
   if (img) {
     const b = img.getBoundingClientRect(), [p, y] = where(b.top);

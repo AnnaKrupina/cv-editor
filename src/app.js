@@ -256,14 +256,14 @@ function runSync(loud) {
 
 /* ---------- what the sheet says ---------- */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function oneDate(s, lang) {
+function oneDate(s, lang, numbers = lang === 'pl') {
   const m = s.trim().match(/^(\d{1,2})\s*[./-]\s*(\d{4})$/);
   if (!m || +m[1] < 1 || +m[1] > 12) return s.trim();
-  return lang === 'pl' ? m[1].padStart(2, '0') + '.' + m[2] : MONTHS[m[1] - 1] + ' ' + m[2];
+  return numbers ? m[1].padStart(2, '0') + '.' + m[2] : MONTHS[m[1] - 1] + ' ' + m[2];
 }
 function dates(item, lang) {
-  const end = item.now ? (lang === 'pl' ? 'obecnie' : 'present') : oneDate(item.end, lang);
-  return [oneDate(item.start, lang), end].filter(Boolean).join(' – ').replace(/ (?!–)/g, '\u00a0');
+  const n = lang === 'pl' || ver().onePage, end = item.now ? (lang === 'pl' ? 'obecnie' : 'present') : oneDate(item.end, lang, n);
+  return [oneDate(item.start, lang, n), end].filter(Boolean).join(' – ').replace(/ (?!–)/g, '\u00a0');
 }
 function clause(v) {
   const c = v.company.trim();
@@ -292,6 +292,7 @@ async function readyPhoto() {
   if (k !== photoKey) return;
   photoSrc = src;
   drawSheet();
+  if (!wide.matches) drawPhone();
 }
 /** Build the page from the data. On a laptop its text is edited right there. */
 function drawSheet() {
@@ -306,8 +307,8 @@ function drawSheet() {
   const entry = (id) => { const it = S.items[id], [, a, b] = TYPE_UI[it.type], sel = { kind: 'item', id };
     return unit(sel, 'entry', 'entry',
       h('div', { class: 'line' },
-        h('div', { class: 'what' }, T(...bind(id, 'title'), a, 't', { tag: 'span', href: it.link.trim() && url(it.link) }), b && T(...bind(id, 'org'), b, 'org opt', { tag: 'span' }), HAS_PLACE.has(it.type) && live('span', 'org place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))),
-        HAS_DATES.has(it.type) && live('div', 'when', () => (S.items[id] ? dates(S.items[id], ver().lang) : ''), { onclick: more(sel), title: edit ? 'Dates and link' : undefined })),
+        HAS_DATES.has(it.type) ? live('div', 'when', () => (S.items[id] ? dates(S.items[id], ver().lang) : ''), { onclick: more(sel), title: edit ? 'Dates and link' : undefined }) : h('div'),
+        h('div', { class: 'what' }, T(...bind(id, 'title'), a, 't', { tag: 'span', href: it.link.trim() && url(it.link) }), b && T(...bind(id, 'org'), b, 'org opt', { tag: 'span' }), HAS_PLACE.has(it.type) && live('span', 'org place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : '')))),
       R(...bind(id, 'text'), 'Description', 'opt'), hide(id)); };
   const row = (id) => { const [, a] = TYPE_UI[S.items[id].type]; return unit({ kind: 'item', id }, 'pairrow', 'entry', T(...bind(id, 'title'), a, 't opt', { tag: 'span' }), T(...bind(id, 'text'), S.items[id].type === 'languages' ? 'Level' : 'Skills, separated by commas', 'val', { tag: 'span', join: ', ' }), hide(id)); };
 
@@ -315,7 +316,9 @@ function drawSheet() {
   const contact = [[S.profile.phone.trim() && [phone(S.profile.phone), 'tel:' + S.profile.phone.replace(/[^\d+]/g, '')], S.profile.email.trim() && [S.profile.email.trim(), 'mailto:' + S.profile.email.trim()], city().trim() && [city().trim(), '']].filter(Boolean),
     S.profile.links.split('\n').filter((x) => x.trim()).map((x) => [bare(x), url(x)])].filter((x) => x.length);
   const flow = h('div', { class: 'flow' },
-    unit(head, 'top', 'top',
+    unit(head, v.photo ? 'top withphoto' : 'top', 'top',
+      h('div', { class: 'band', 'data-fill': true }),
+      v.photo && !S.photo && photoPlace(),
       v.photo && photoSrc && h('div', { class: 'pic', onclick: more(head) }, h('img', { src: photoSrc, alt: 'Photo' })),
       h('div', { class: 'who' },
         T(() => S.profile.name, (x) => { S.profile.name = x; }, 'Full name', 'name'),
@@ -351,6 +354,7 @@ let drawTimer;
 function stalePdf() {
   cancelAnimationFrame(drawTimer);
   drawTimer = requestAnimationFrame(() => {
+    document.querySelectorAll('#edit [data-live]').forEach((e) => e.reload());
     if ($('paper')?.contains(document.activeElement)) { $('paper').querySelectorAll('[data-live]').forEach((e) => e.reload()); fitSheet(); } else drawSheet();
     if (!$('outline').contains(document.activeElement)) drawOutline();
   });
@@ -403,6 +407,7 @@ function addItem(type) {
   // Newest first: a new entry starts at the top of its section.
   if (HAS_DATES.has(type)) v.order[type] = [id, ...orderedItems(S, v, type).filter((x) => x !== id)];
   v.show[id] = true; delete v.off[type];
+  if (!wide.matches) ui.sec = type;
   touch(); select({ kind: 'item', id }, true);
 }
 function removeItem(id) {
@@ -467,6 +472,7 @@ function grip(label, item, list, done) {
 
 /* ---------- list of everything on the CV: beside the sheet on a laptop, the main screen on a phone ---------- */
 function drawOutline() {
+  if (!wide.matches) { drawPhone(); return; }
   const v = ver(), box = $('outline'), y = box.scrollTop, big = !wide.matches;
   const go = (sel) => () => select(sel, wide.matches);
   const rowOf = (sel, name, sub, text, extra = {}) => h('div', { class: `row${same(ui.sel, sel) ? ' sel' : ''}${extra.off ? ' off' : ''}`, 'data-key': key(sel), 'data-row': sel.id, 'data-drag': extra.drag },
@@ -489,7 +495,6 @@ function drawOutline() {
   box.replaceChildren(...[
     h('div', { class: 'list first' },
       rowOf({ kind: 'head' }, big ? S.profile.name || 'Name and contacts' : 'Name, photo, contacts', big && v.headline, contact, { dots: true }),
-      !S.photo && v.photo && btn('Add photo', (e) => { const r = e.currentTarget.getBoundingClientRect(); select({ kind: 'head' }); if (!big) openPop({ kind: 'head' }, r); }, 'small photo'),
       rowOf({ kind: 'summary' }, SECTION_TITLES[v.lang].summary, '', plain(v.summary), { off: !!v.off.summary, show: () => { delete v.off.summary; touch(); render(); }, hide: () => hideSection('summary') })),
     h('div', { id: 'groups' }, used.map(group)),
     h('div', { class: 'list last' }, rowOf({ kind: 'rodo' }, v.lang === 'pl' ? 'Klauzula RODO' : 'GDPR consent', '', '', { off: !v.rodo, dots: true, show: () => { v.rodo = true; touch(); render(); }, hide: () => { v.rodo = false; closePop(); touch(); render(); } })),
@@ -497,7 +502,43 @@ function drawOutline() {
   box.scrollTop = y;
   document.querySelectorAll('#outline [data-row]').forEach((r) => r.classList.toggle('over', overIds().includes(r.dataset.row)));
 }
-function hideSection(sec) { ver().off[sec] = true; ui.sel = null; closePop(); touch(); render(); removed('Section hidden.'); }
+
+/** Phone: a short list of sections, then one section, then one entry on the whole screen. */
+function drawPhone() {
+  const v = ver(), box = $('outline'), here = ui.sec || '', y = box.dataset.at === here ? box.scrollTop : 0;
+  if (ui.sec && !orderedItems(S, v, ui.sec).length) ui.sec = null;
+  const order = v.sections.filter((s) => s !== 'summary'), used = order.filter((s) => orderedItems(S, v, s).length), unused = TYPES.filter((s) => !used.includes(s));
+  const red = overIds();
+  const line = (name, sub, tap, o = {}) => h('div', { class: `pl${o.off ? ' off' : ''}${o.over ? ' over' : ''}`, 'data-drag': o.drag, 'data-row': o.row },
+    h('button', { type: 'button', class: 'open', onclick: tap }, h('span', { class: 'n' }, name), sub && h('span', { class: 's' }, sub), o.tag && h('span', { class: 'tag' }, o.tag)),
+    o.off ? btn('Show', o.show, 'text') : o.over && o.hide ? btn('Hide', o.hide, 'text danger') : null, o.grip);
+  if (ui.sec) {
+    const sec = ui.sec, all = orderedItems(S, v, sec), ids = [...all.filter((x) => v.show[x]), ...all.filter((x) => !v.show[x])];
+    box.replaceChildren(
+      h('div', { class: 'phead' }, btn('Sections', () => { ui.sec = null; drawPhone(); box.scrollTop = 0; }, 'text backto'), btn('Add', () => addItem(sec), 'text', { 'aria-label': 'Add to ' + secTitle(sec) })),
+      h('button', { type: 'button', class: 'ptitle', onclick: () => select({ kind: 'section', sec }) }, secTitle(sec)),
+      h('div', { class: 'plist roomy', 'data-list': sec }, ids.map((id) => { const it = S.items[id], on = !!v.show[id];
+        return line(itemName(id), [plain(value(it, id, v, 'org')), HAS_DATES.has(it.type) ? dates(it, v.lang) : plain(value(it, id, v, 'title')) && plain(value(it, id, v, 'text'))].filter(Boolean).join('\n'), () => (on ? select({ kind: 'item', id }) : showItem(id)), {
+          row: id, drag: id, off: !on, show: () => showItem(id), hide: () => hideItem(id), over: red.includes(id), tag: on && wrongLang(it, id, v) && `No ${LANG[v.lang]} text yet`,
+          grip: on && grip(itemName(id), () => box.querySelector(`[data-drag="${id}"]`), () => box.querySelector(`[data-list="${sec}"]`), (list) => { v.order[sec] = [...list.filter((x) => v.show[x]), ...list.filter((x) => !v.show[x])]; touch(); render(); }) }); })));
+  } else {
+    box.replaceChildren(...[
+      h('div', { class: 'me' }, v.photo && (S.photo ? h('button', { type: 'button', class: 'face', 'aria-label': 'Photo', onclick: () => select({ kind: 'head' }) }, photoSrc && h('img', { src: photoSrc, alt: '' })) : photoPlace()),
+        h('button', { type: 'button', class: 'open', onclick: () => select({ kind: 'head' }) }, h('span', { class: 'big' }, S.profile.name || 'Full name'), h('span', { class: 's' }, v.headline || 'Role'))),
+      h('div', { class: 'plist' }, [
+        line(SECTION_TITLES[v.lang].summary, '', () => (v.off.summary ? showSection('summary') : select({ kind: 'summary' })), { off: !!v.off.summary, show: () => showSection('summary') }),
+        h('div', { id: 'groups' }, used.filter(isOn).map((sec) => {
+          return line(secTitle(sec), String(shownIn(sec).length), () => { ui.sec = sec; drawPhone(); }, { drag: sec, over: shownIn(sec).some((id) => red.includes(id)),
+            grip: grip(secTitle(sec), () => box.querySelector(`#groups [data-drag="${sec}"]`), () => $('groups'), (list) => { v.sections = ['summary', ...list, ...order.filter((t) => !list.includes(t))]; touch(); render(); }) }); })),
+        v.rodo && line(v.lang === 'pl' ? 'Klauzula RODO' : 'GDPR consent', '', () => select({ kind: 'rodo' }))]),
+      ui.open.add ? h('div', { class: 'new' }, used.filter((x) => !isOn(x)).map((x) => btn(secTitle(x), () => { ui.sec = x; if (shownIn(x).length) showSection(x); else drawPhone(); }, 'small')), unused.map((x) => btn(SECTION_TITLES[v.lang][x], () => addItem(x), 'small')),
+        !v.rodo && btn(v.lang === 'pl' ? 'Klauzula RODO' : 'GDPR consent', () => { v.rodo = true; touch(); render(); }, 'small')) : btn('More sections', () => { ui.open.add = true; drawPhone(); }, 'text addsec'),
+    ].filter(Boolean));
+  }
+  box.dataset.at = here; box.scrollTop = y;
+}
+function showSection(sec) { delete ver().off[sec]; touch(); render(); }
+function hideSection(sec) { ver().off[sec] = true; ui.sel = null; ui.sec = null; closePop(); touch(); render(); removed('Section hidden.'); }
 
 /* ---------- fields that are not text on the sheet ---------- */
 function details(sel) {
@@ -542,35 +583,42 @@ function openPop(sel, at) {
 }
 function closePop() { ui.pop = null; const p = $('pop'); p.hidden = true; p.replaceChildren(); }
 
-/** Phone: one part of the CV on the whole screen, in large type. */
+/** Phone: one part of the CV on the whole screen. The text stands there as on paper; the rest is one tap away. */
 function drawEdit() {
   const s = ui.sel, box = $('edit');
   box.hidden = !s || wide.matches;
   if (box.hidden) { box.replaceChildren(); return; }
-  const v = ver(), L = v.lang;
-  const big = (label, el, fmt) => h('div', { class: 'field' }, h('div', { class: 'lab' }, label, fmt && styleBtns()), el);
-  let name, body = [];
+  const v = ver(), L = v.lang, k = key(s), again = box.dataset.key === k, at = again ? box.scrollTop : 0;
+  if (!again) ui.open.details = false;
+  const T = (get, set, ph, cls) => plainText(get, set, ph, 'w ' + cls, { lang: L });
+  const R = (get, set, ph, cls = '') => richText(get, set, ph, 'w wtext ' + cls, { lang: L });
+  const more = (label) => h('button', { type: 'button', class: 'more', 'aria-expanded': String(!!ui.open.details), onclick: () => { ui.open.details = !ui.open.details; drawEdit(); } }, label);
+  let body = [], rich = false;
   if (s.kind === 'item') {
-    const it = S.items[s.id], [n, a, b] = TYPE_UI[it.type], one = (f, l) => big(l, plainText(...bind(s.id, f), l, 'box', { lang: L }));
-    name = n;
-    body = [wrongLang(it, s.id, v) && h('p', { class: 'note' }, `This is the ${LANG[other(L)]} text. What you type becomes the ${LANG[L]} one.`),
-      one('title', a), b && one('org', b), it.type === 'languages' ? one('text', 'Level') : it.type === 'skills' ? one('text', 'Skills, separated by commas') : big('Description', richText(...bind(s.id, 'text'), 'Description', 'box', { lang: L }), true)];
-  } else if (s.kind === 'summary') { name = SECTION_TITLES[L].summary; body = [big('Text', richText(() => ver().summary, (x) => { ver().summary = x; }, 'Two or three sentences about you', 'box para', { lang: L }), true)]; }
-  else if (s.kind === 'section') { name = 'Section'; body = [big('Heading', plainText(() => secTitle(s.sec), (x) => { ver().titles[s.sec] = x; }, SECTION_TITLES[L][s.sec], 'box', { lang: L }))]; }
-  else if (s.kind === 'head') { name = 'Name and contacts'; body = [big('Full name', plainText(() => S.profile.name, (x) => { S.profile.name = x; }, 'Full name', 'box')), big('Role', plainText(() => ver().headline, (x) => { ver().headline = x; }, 'Role', 'box', { lang: L }))]; }
-  else name = 'Consent';
-  const at = box.dataset.key === key(s) ? box.scrollTop : 0;
-  box.dataset.key = key(s);
-  box.replaceChildren(h('div', { class: 'bar' }, h('b', { id: 'edittitle' }, name), btn('Done', () => { document.activeElement?.blur?.(); select(null); }, 'main')), h('div', { class: 'fields' }, nodes([body, details(s)])));
+    const it = S.items[s.id], [, a, b] = TYPE_UI[it.type], when = HAS_DATES.has(it.type);
+    rich = when || it.type === 'interests';
+    body = [T(...bind(s.id, 'title'), a, 'wtitle'), b && T(...bind(s.id, 'org'), b, 'worg'),
+      when && h('button', { type: 'button', class: 'wdates', onclick: () => { ui.open.details = !ui.open.details; drawEdit(); } }, live('span', '', () => (S.items[s.id] && dates(S.items[s.id], ver().lang)) || 'Dates')),
+      wrongLang(it, s.id, v) && h('p', { class: 'note' }, `This is the ${LANG[other(L)]} text. What you type becomes the ${LANG[L]} one.`),
+      rich ? R(...bind(s.id, 'text'), 'Description') : T(...bind(s.id, 'text'), it.type === 'languages' ? 'Level' : 'Skills, separated by commas', 'wtext'),
+      more(when ? 'Dates, link and more' : 'More')];
+  } else if (s.kind === 'summary') { rich = true; body = [R(() => ver().summary, (x) => { ver().summary = x; }, 'Two or three sentences about you', 'para'), more('More')];
+  } else if (s.kind === 'section') body = [T(() => secTitle(s.sec), (x) => { ver().titles[s.sec] = x; }, SECTION_TITLES[L][s.sec], 'wtitle'), more('More')];
+  else if (s.kind === 'head') { ui.open.details = true; body = [T(() => S.profile.name, (x) => { S.profile.name = x; }, 'Full name', 'wtitle'), T(() => ver().headline, (x) => { ver().headline = x; }, 'Role', 'worg')]; } else ui.open.details = true;
+  const name = s.kind === 'item' ? secTitle(S.items[s.id].type) : s.kind === 'summary' ? SECTION_TITLES[L].summary : s.kind === 'section' ? 'Heading' : s.kind === 'rodo' ? 'Consent' : '';
+  box.dataset.key = k;
+  box.replaceChildren(h('div', { class: 'bar' }, h('span', { id: 'edittitle' }, name), rich && styleBtns(), btn('Done', () => { document.activeElement?.blur?.(); select(null); }, 'text')),
+    h('div', { class: 'write' }, nodes(body), ui.open.details && h('div', { class: 'extra' }, nodes(details(s)))));
   box.scrollTop = at;
 }
 
-function photoCard() {
-  const box = h('div', { class: 'photo' });
-  const redraw = async () => { const src = await cropPhoto(S.photo); if (src) box.replaceChildren(h('img', { src, alt: '' })); };
-  const pick = h('input', { type: 'file', accept: 'image/*', hidden: true });
+function pickPhoto() {
+  const pick = h('input', { type: 'file', accept: 'image/*', id: 'pick', hidden: true });
+  $('pick')?.remove();
+  document.body.append(pick);
   pick.addEventListener('change', async () => {
     const f = pick.files[0];
+    pick.remove();
     if (!f) return;
     const u = URL.createObjectURL(f);
     try {
@@ -582,6 +630,13 @@ function photoCard() {
       touch(); render();
     } catch { toast('This photo could not be opened. Try a JPG or PNG.'); } finally { URL.revokeObjectURL(u); }
   });
+  pick.click();
+}
+/** Where the photo will be. Only on screen: it never reaches the PDF. */
+const photoPlace = () => h('button', { type: 'button', class: 'photoplace', 'data-ui': true, 'aria-label': 'Add photo', onclick: (e) => { e.stopPropagation(); pickPhoto(); } }, h('i'), h('span', {}, 'Add photo'));
+function photoCard() {
+  const box = h('div', { class: 'photo' });
+  const redraw = async () => { const src = await cropPhoto(S.photo); if (src) box.replaceChildren(h('img', { src, alt: '' })); };
   const slide = (label, k, min, max) => {
     const r = h('input', { type: 'range', min, max, step: 0.01, 'aria-label': label });
     r.value = S.photo[k];
@@ -593,8 +648,8 @@ function photoCard() {
     h('div', { class: 'photorow' }, S.photo && box,
       h('div', { class: 'grow' },
         S.photo && [slide('Zoom', 'zoom', 1, 3), slide('Left, right', 'x', 0, 1), slide('Up, down', 'y', 0, 1)],
-        h('div', { class: 'btns' }, btn(S.photo ? 'Replace' : 'Choose photo', () => pick.click()),
-          S.photo && btn('Remove', () => { S.photo = null; touch(); render(); removed('Photo removed.'); }, 'plain')))), pick);
+        h('div', { class: 'btns' }, btn(S.photo ? 'Replace' : 'Choose photo', pickPhoto),
+          S.photo && btn('Remove', () => { S.photo = null; touch(); render(); removed('Photo removed.'); }, 'plain')))));
 }
 
 /* ---------- menu, page view, "too long" ---------- */
@@ -662,7 +717,7 @@ function drawOver() {
 }
 
 /* ---------- frame ---------- */
-function setVersion(id) { dropEmpty(ui.sel); ui.ver = id; ui.sel = null; closePop(); local.set('ver', id); render(); $('stage').scrollTop = 0; $('outline').scrollTop = 0; }
+function setVersion(id) { dropEmpty(ui.sel); ui.ver = id; ui.sec = null; ui.sel = null; closePop(); local.set('ver', id); render(); $('stage').scrollTop = 0; $('outline').scrollTop = 0; }
 function bar() {
   $('versions').replaceChildren(...S.versionOrder.map((id) => btn(S.versions[id].name || 'Untitled', () => setVersion(id), '', { 'aria-pressed': String(id === ui.ver) })));
 }
