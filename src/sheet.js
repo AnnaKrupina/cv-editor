@@ -1,4 +1,4 @@
-// The CV sheet: one built-in look, a wide column for the work and a narrow one beside it. Distances in each column
+// The CV sheet: one built-in look, a dark narrow column at the left and a wide one for the work. Distances in each column
 // come from one unit, so their proportions never change.
 import { A4 } from './pdf.js';
 
@@ -25,7 +25,7 @@ export function layout(paper, onePage) {
     const col = paper.querySelector(name), units = [...col.querySelectorAll('[data-unit]')];
     const set = (fs, k) => { col.style.setProperty('--fs', fs + 'pt'); col.style.setProperty('--k', k.toFixed(3)); };
     units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over'); });
-    const limit = A4.h - (name === '.side' && clause ? clause.offsetHeight + 28 + 14 : 26);
+    const limit = A4.h - (name === '.main' && clause ? clause.offsetHeight + 34 + 16 : 26);
     /** Move a block down to a height on the paper. Twice, as its margin may first have to outgrow a neighbour's. */
     const drop = (u, y) => { for (let i = 0; i < 2; i++) u.style.marginTop = parseFloat(getComputedStyle(u).marginTop) + (y - top(u)) + 'px'; };
     const end = () => Math.max(0, ...units.map(bottom));
@@ -48,7 +48,7 @@ export function layout(paper, onePage) {
       over.push(...left);
       const line = parseFloat(getComputedStyle(left[0]).lineHeight) || 20;
       lines = Math.max(lines, Math.ceil((end() - limit) / line));
-      tall = Math.max(tall, end() + (name === '.side' && clause ? clause.offsetHeight + 60 : 40));
+      tall = Math.max(tall, end() + (name === '.main' && clause ? clause.offsetHeight + 60 : 40));
       paper.style.setProperty('--end', A4.h - 1 + 'px');
     } else {
       const spread = () => {
@@ -80,6 +80,6 @@ export function layout(paper, onePage) {
   paper.style.height = tall + 'px';
   paper.classList.remove('measure');
   const box = (cls, i) => { const d = document.createElement('div'); d.className = cls; d.dataset.fill = ''; d.style.cssText = `top:${i * PERIOD}px;height:${pages === 1 ? tall : A4.h}px`; return d; };
-  paper.querySelector('.back').replaceChildren(...Array.from({ length: pages }, (_, i) => [box('white', i), pages === 1 && box('panel', i)]).flat().filter(Boolean));
+  paper.querySelector('.back').replaceChildren(...Array.from({ length: pages }, (_, i) => [box('white', i), box('panel', i)]).flat());
   return { pages, over, lines, period: PERIOD };
 }

@@ -330,19 +330,18 @@ function section(sec, edit) {
     const links = S.profile.links.split('\n').filter((x) => x.trim());
     if (ui.newLink) links.push('');
     links.forEach((_, i) => rows.push([() => links[i], (x) => { links[i] = x; S.profile.links = links.filter((l) => l.trim()).join('\n'); }, 'Link', bare, url]));
-    return h('section', { class: 'sec contact', 'data-sec': sec }, unit({ kind: 'contact' }, 'rows', 'row', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined }))));
-  }
-  if (sec === 'summary') body = unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { ver().summary = x; }, 'Two or three sentences about you', 'para'));
+    body = unit({ kind: 'contact' }, 'rows', 'entry', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined })));
+  } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { ver().summary = x; }, 'Two or three sentences about you', 'para')));
   else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))));
-  const head = unit({ kind: 'section', sec }, 'mh', 'heading', T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec], 'h'));
-  return h('section', { class: 'sec ' + (side ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'summary' ? undefined : sec }, head, body);
+  const head = unit({ kind: 'section', sec }, 'mh', 'heading', h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec], 'h'));
+  return h('section', { class: 'sec ' + (side || sec === 'contact' ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'contact' ? undefined : sec }, head, body);
 }
 /** Name and role. */
 function names(edit) {
   const T = (get, set, ph, cls) => (edit ? plainText(get, set, ph, cls, { lang: ver().lang }) : h('div', { class: cls }, tie(get())));
   return h('div', { class: 'unit names', 'data-sel': 'head-', onfocusin: () => edit && select({ kind: 'head' }) }, T(() => S.profile.name, (x) => { S.profile.name = x; }, 'Full name', 'name'), T(() => ver().headline, (x) => { ver().headline = x; }, 'Role', 'role opt'));
 }
-const sideSecs = () => ver().sections.filter((s) => SIDE.has(s) && isOn(s));
+const sideSecs = () => ['contact', ...ver().sections.filter((s) => SIDE.has(s) && isOn(s))];
 const mainSecs = () => [...(!ver().off.summary && (ver().summary.trim() || wide.matches) ? ['summary'] : []), ...ver().sections.filter((s) => s !== 'summary' && !SIDE.has(s) && isOn(s))];
 
 /** Build the page from the data. On a laptop it is typed on directly; on a phone every part opens large. */
@@ -352,11 +351,10 @@ function drawSheet() {
   readyPhoto();
   const foot = v.rodo && clause(v), pic = v.photo && S.photo;
   const paper = h('article', { id: 'paper', lang: v.lang, class: 'cv' + (edit ? ' edit' : '') + (pic ? ' withphoto' : '') }, h('div', { class: 'back' }), h('div', { class: 'limit', 'data-ui': true }, 'End of the page'),
-    h('header', { class: 'band' }, h('i', { class: 'fill', 'data-fill': true }),
+    h('div', { class: 'side' },
       pic && h('div', { class: 'pic', onclick: (e) => { if (!wide.matches) return; e.stopPropagation(); openPop({ kind: 'photo' }, e.currentTarget.getBoundingClientRect()); } }, photoSrc && h('img', { src: photoSrc, alt: 'Photo' })),
-      names(edit), section('contact', edit)),
-    h('div', { class: 'main' }, mainSecs().map((s) => section(s, edit))),
-    h('div', { class: 'side' }, sideSecs().map((s) => section(s, edit))),
+      sideSecs().map((s) => section(s, edit))),
+    h('div', { class: 'main' }, names(edit), mainSecs().map((s) => section(s, edit))),
     foot && h('div', { class: 'clause', 'data-sel': 'rodo-', onclick: (e) => { if (edit) { e.stopPropagation(); openPop({ kind: 'rodo' }, e.currentTarget.getBoundingClientRect()); } } }, foot));
   $('addphoto').hidden = !edit || !v.photo || !!S.photo;
   if (old) old.replaceWith(paper); else $('desk').prepend(paper);
@@ -367,11 +365,10 @@ function tapped(e) {
   if (wide.matches) return;
   const p = $('paper'), b = p.getBoundingClientRect(), x = e.clientX, y = e.clientY, foot = p.querySelector('.clause');
   if (y > b.bottom || y < b.top) return;
-  const right = x > p.querySelector('.contact').getBoundingClientRect().left - 6;
-  if (y < p.querySelector('.band').getBoundingClientRect().bottom) { openZoom(right ? 'contact' : 'head'); return; }
-  if (right && foot && y > foot.getBoundingClientRect().top - 4) { openZoom('rodo'); return; }
-  const all = [...p.querySelectorAll((right ? '.side' : '.main') + ' .sec')], hit = all.filter((s) => s.getBoundingClientRect().top <= y).at(-1) || all[0];
-  if (hit) openZoom(hit.dataset.sec);
+  const left = x < p.querySelector('.panel').getBoundingClientRect().right;
+  if (!left && foot && y > foot.getBoundingClientRect().top - 4) { openZoom('rodo'); return; }
+  const hit = [...p.querySelectorAll((left ? '.side' : '.main') + ' .sec')].filter((s) => s.getBoundingClientRect().top <= y).at(-1);
+  openZoom(hit ? hit.dataset.sec : left && !p.querySelector('.pic') ? 'contact' : 'head'); // above the first section: name and photo
 }
 
 /** Spacing, type size and page breaks for the text as it is now. */
@@ -388,10 +385,6 @@ function fitSheet() {
     e.style.fontSize = parseFloat(getComputedStyle(e).fontSize) * Math.max(least, fits) + 'px';
     if (fits < least) e.style.whiteSpace = 'pre-wrap';
   }
-  // The top band is as low as the name and the contact lines allow.
-  paper.style.removeProperty('--band');
-  const need = Math.max(paper.querySelector('.names').offsetHeight, paper.querySelector('.contact').offsetHeight) + 22;
-  if (need > paper.querySelector('.band').offsetHeight) paper.style.setProperty('--band', need + 'px');
   fitted = layout(paper, ver().onePage);
   $('desk').style.width = A4.w * z + 'px'; $('desk').style.height = paper.offsetHeight * z + 'px';
   $('long').hidden = !fitted.over.length;
@@ -437,7 +430,7 @@ async function exportPdf() {
   await readyPhoto();
   drawSheet();
   if (fitted.over.length) { openOver('long'); return; }
-  const paper = $('paper'), v = ver(), odd = missing([...paper.querySelectorAll('.band,.side,.main,.clause')].map((e) => e.textContent).join(''));
+  const paper = $('paper'), v = ver(), odd = missing([...paper.querySelectorAll('.side,.main,.clause')].map((e) => e.textContent).join(''));
   if (odd.length) { toast(`These characters cannot be printed: ${odd.slice(0, 5).join(' ')}. Replace them first.`); return; }
   const mark = JSON.stringify([ui.ver, S]);
   try {
@@ -513,13 +506,13 @@ function showTools(u) {
   const at = (e) => e.currentTarget.getBoundingClientRect();
   const kids = kind === 'item' ? [dragger(u), btn('Hide', () => hideItem(id)), btn('More', (e) => openPop({ kind: 'item', id }, at(e)))]
     : sec === 'contact' ? [btn('Add link', addLink)]
-      : kind === 'summary' || sec === 'summary' ? [btn('Hide', () => hideSection('summary'))]
+      : kind === 'summary' ? [btn('Hide', () => hideSection('summary'))]
         : kind === 'section' ? [dragger(u.closest('.sec')), btn('Add', (e) => addTo(sec, at(e))), btn('Hide', () => hideSection(sec))] : null;
   if (!kids) return;
   hot = u; u.classList.add('hot');
   box.replaceChildren(...kids); box.hidden = false;
   // They stand outside the page, level with the block, and never cover its text.
-  const d = $('desk').getBoundingClientRect(), b = u.getBoundingClientRect(), right = sec === 'contact' || SIDE.has(sec);
+  const d = $('desk').getBoundingClientRect(), b = u.getBoundingClientRect(), right = sec !== 'contact' && !SIDE.has(sec);
   box.classList.toggle('right', right);
   box.style.left = right ? d.width + 8 + 'px' : -box.offsetWidth - 8 + 'px';
   box.style.top = Math.max(0, b.top - d.top - 4) + 'px';
@@ -633,7 +626,8 @@ function drawZoom() {
   else if (sec === 'rodo') body = h('div', { class: 'plain' }, h('h2', {}, 'Consent'), nodes(details({ kind: sec })));
   else {
     body = section(sec, true);
-    if (sec === 'contact') { body.prepend(h('h2', {}, SECTION_TITLES[ver().lang].contact)); body.append(btn('Add link', addLink, 'quiet')); } else {
+    if (sec === 'contact') { body.append(btn('Add link', addLink, 'quiet')); } else {
+      if (sec === 'summary') body.prepend(h('h2', {}, SECTION_TITLES[ver().lang].summary));
       if (list) body.querySelectorAll('.unit.entry').forEach((u) => u.append(btn('⋯', () => openPop({ kind: 'item', id: u.dataset.drag }), 'dots3', { 'aria-label': 'Options' })));
       body.append(...(list ? hiddenIn(sec) : []).map((id) => h('div', { class: 'away' }, h('span', {}, itemName(id)), btn('Show', () => showItem(id)))), btn('Hide this section', () => hideSection(sec), 'quiet'));
     }

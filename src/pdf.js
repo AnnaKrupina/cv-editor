@@ -26,7 +26,7 @@ export async function cropPhoto(photo) {
   const img = new Image();
   img.src = photo.src;
   await img.decode();
-  const W = 672, H = 826, k = Math.max(W / img.width, H / img.height) * photo.zoom;
+  const W = 752, H = 656, k = Math.max(W / img.width, H / img.height) * photo.zoom;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const w = img.width * k, h = img.height * k;
