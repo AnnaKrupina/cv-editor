@@ -545,8 +545,8 @@ function section(sec, edit) {
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
   const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id, href: linkAt(id) === 'org' ? url(S.items[id].link) : undefined }), goes(id, 'org'), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
   const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id, href: linkAt(id) === 'title' ? url(S.items[id].link) : undefined });
-  // The link of an entry: the sign of the site right after the company's name (or after the title without one). Both open it.
-  const goes = (id, where) => linkAt(id) === where && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), 'data-href': url(S.items[id].link), onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, icon(siteIcon(S.items[id].link)));
+  // The link of an entry: the same chain in every entry, right after the company's name (or after the title without one). Both open it.
+  const goes = (id, where) => linkAt(id) === where && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), 'data-href': url(S.items[id].link), onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, icon('link'));
   const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
