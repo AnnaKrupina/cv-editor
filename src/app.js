@@ -749,6 +749,12 @@ async function start() {
   try { seed = JSON.parse($('seed')?.textContent || 'null'); } catch { /* no prepared CV */ }
   if (isState(seed)) {
     const empty = !S || (!Object.keys(S.items).length && !S.profile.name.trim());
+    const origin = local.get('origin');
+    if (!empty && origin && !equal(origin, repair(seed))) {
+      // A newer file: take its changes, keep everything edited here since the previous one.
+      await snapshot(S, 'Before the newer file');
+      S = repair(merge(origin, S, seed)); await save(S); local.set('origin', seed);
+    }
     if (empty) { S = repair(seed); await save(S); local.set('origin', S); /* where edits on every device with this file began */ } else if (!local.get('seeded')) await snapshot(repair(seed), 'Prepared CV from this file');
     local.set('seeded', 1);
   }
