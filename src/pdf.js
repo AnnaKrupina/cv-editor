@@ -77,14 +77,15 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   doc.setTitle(title); doc.setAuthor(author); doc.setLanguage(lang); doc.setCreator('CV editor');
   const all = lines(sheet).map((l) => [rank(l.box), l]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), base = sheet.getBoundingClientRect(), z = base.width / A4.w;
   const X = (x) => ((x - base.left) / z) * PT;
-  // A language and its level stand apart but are one line: spaces between them keep readers of the text from splitting it.
+  // A language and its level, or a date and a link, stand apart but are one line: spaces between them keep readers of the text from splitting it.
+  const apart = [...all];
   for (let i = all.length - 1; i > 0; i--) {
-    const l = all[i], prev = all[i - 1], entry = l.box.closest('.languages .entry');
+    const l = all[i], prev = all[i - 1], entry = l.box.closest('.languages .entry, .whenline');
     if (!entry || !entry.contains(prev.box) || l.box === prev.box || Math.abs(prev.top - l.top) > 2) continue;
     const r = document.createRange(), step = parseFloat(getComputedStyle(l.box).fontSize) * z * 0.27;
     r.selectNodeContents(prev.box);
     for (let x = r.getBoundingClientRect().right; x < l.spans[0].x - step / 2; x += step) prev.spans.push({ text: ' ', x });
-    prev.spans.push(...l.spans); all.splice(i, 1);
+    prev.spans.push(...l.spans.map((s) => ({ ...s, ink: getComputedStyle(l.box).color }))); all.splice(i, 1);
   }
   const page = Array.from({ length: pages }, () => doc.addPage([A4.w * PT, A4.h * PT]));
   const where = (top) => { const y = (top - base.top) / z, i = Math.min(pages - 1, Math.max(0, Math.floor(y / period))); return [page[i], (A4.h - (y - i * period)) * PT]; };
@@ -109,7 +110,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   const use = async (face) => (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
   for (const l of all) {
     const css = getComputedStyle(l.box), w = +css.fontWeight, it = css.fontStyle === 'italic';
-    const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
+    const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT; let ink = css.color, c = colour(ink);
     const [p, top] = where(l.top), box = (await use(main)).embedder.font, y = top - ((l.height / z) * PT * box.ascent) / (box.ascent - box.descent);
     const num = (v) => PDFNumber.of(+v.toFixed(3)), op = (o, ...a) => PDFOperator.of(o, a);
     // One text run per line and typeface. Glyphs are shifted so that each word starts exactly where the screen has it.
@@ -121,6 +122,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
       run = null;
     };
     for (const s of l.spans) {
+      if ((s.ink || css.color) !== ink) { close(); ink = s.ink || css.color; c = colour(ink); }
       let text = s.text.replace(/[\s\u00a0]+/g, ' ').normalize('NFC'), want = X(s.x);
       if (css.textTransform === 'uppercase') text = text.toUpperCase();
       for (const part of text.match(/./gsu).reduce((a, ch) => { const f = fontOf(main).hasGlyphForCodePoint(ch.codePointAt(0)) ? main : 'F'; if (a.at(-1)?.f === f) a.at(-1).t += ch; else a.push({ f, t: ch }); return a; }, [])) {
@@ -144,7 +146,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   for (const e of sheet.querySelectorAll('[data-href]')) {
     const css = getComputedStyle(e), em = parseFloat(css.fontSize) * PT;
     if (!css.textDecorationLine.includes('underline')) continue;
-    for (const l of all.filter((l) => e.contains(l.box))) {
+    for (const l of apart.filter((l) => e.contains(l.box))) {
       const last = l.spans.at(-1), r = document.createRange(), [p, top] = where(l.top), y = top - (l.height / z) * PT;
       r.selectNodeContents(l.box);
       const right = Math.max(...[...r.getClientRects()].filter((b) => Math.abs(b.top - l.top) < 3).map((b) => b.right), last.x);

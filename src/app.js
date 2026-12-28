@@ -545,7 +545,7 @@ function section(sec, edit) {
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
   const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
   const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id });
-  // The link closes the text of an entry and says where it goes: the sign and the name of the site.
+  // The link of an entry stands beside its date and says where it goes: the sign and the name of the site.
   const goes = (id) => linkAt(id) === 'own' && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, icon(siteIcon(S.items[id].link)), h('span', { class: 'to', 'data-href': url(S.items[id].link) }, siteOf(S.items[id].link) || siteName(S.items[id].link).split('/')[0]));
   const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
@@ -554,9 +554,8 @@ function section(sec, edit) {
   };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
   // The title alone, then where, then when, then what was done.
-  const closed = (id) => { const body = text(id, side ? '' : 'dots'), go = goes(id); return go ? h('div', { class: 'flow' }, body, ' ', go) : body; };
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
-    : (id) => [name(id), h('div', { class: 'meta' }, sec === 'certificates' ? [when(id), org(id)] : [org(id), when(id)]), web(id), closed(id)];
+    : (id) => [name(id), h('div', { class: 'meta' }, sec === 'certificates' ? [when(id), org(id), goes(id)] : [org(id), h('div', { class: 'whenline' }, when(id), goes(id))]), web(id), text(id, side ? '' : 'dots')];
   let body;
   if (sec === 'contact') {
     const ids = contactIds(); if (ui.newLink) ids.push('');
