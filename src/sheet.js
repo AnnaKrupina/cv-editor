@@ -45,7 +45,7 @@ export function layout(paper, onePage) {
   const EDGE = 46; // free space at the top and bottom of a page, px
   let pages = 1, dark = 1, lines = 0, tall = A4.h;
   const over = [];
-  for (const [name, full, floor] of [['.side', 11.2, 10.6], ['.main', 10.6, 9.8]]) {
+  for (const [name, full, floor] of [['.side', 11.2, 10.6], ['.main', 11, 9.8]]) {
     const col = paper.querySelector(name), units = [...col.querySelectorAll('[data-unit]')];
     const set = (fs, k) => { col.style.setProperty('--fs', fs + 'pt'); col.style.setProperty('--k', k.toFixed(3)); };
     units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over', 'wide'); });

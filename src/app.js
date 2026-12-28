@@ -520,16 +520,16 @@ function section(sec, edit) {
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
   const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
   const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id, href: S.items[id].link.trim() && url(S.items[id].link) });
-  const web = (id) => { // the address of an entry is printed, so that a link is seen without pointing at it, and on paper
+  const web = (id) => { // an entry's link is seen as the line under its title; its address is shown only on the phone, where it is edited
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
-    return u ? h('div', { class: 'web', 'data-href': url(u), onclick: open }, shortUrl(u, side ? 26 : 32)) : edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, 'Add link');
+    return edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, u ? shortUrl(u, 32) : 'Add link');
   };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
   // What it was and when, then where and its address, then what was done.
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
     : (id) => (side ? [name(id), h('div', { class: 'meta' }, org(id), when(id)), web(id), text(id, '')]
-      : [h('div', { class: 'top' }, name(id), when(id)), h('div', { class: 'meta' }, org(id), web(id)), text(id, 'dots')]);
+      : [name(id), h('div', { class: 'meta' }, org(id), when(id)), web(id), text(id, 'dots')]);
   let body;
   if (sec === 'contact') {
     const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { remember('', 'city'); ver().city = x; }, 'City']];
