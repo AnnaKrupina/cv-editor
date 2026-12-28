@@ -7,7 +7,8 @@ const PERIOD = A4.h + GAP;
 const ROOMY = 1.4, TIGHT = 0.5; // spacing, relative to the normal page
 
 /** Narrow a paragraph a little, without adding a line, until its last line is no longer a stub of a word or two. */
-function noStub(li) {
+function noStub(item) {
+  const li = item.matches(':last-child') && item.closest('.flow') || item; // with the link that closes it
   li.style.paddingRight = '';
   const range = document.createRange(); range.selectNodeContents(li);
   const read = () => {
@@ -49,7 +50,7 @@ export function layout(paper, onePage) {
     const col = paper.querySelector(name), units = [...col.querySelectorAll('[data-unit]')];
     const set = (fs, k) => { col.style.setProperty('--fs', fs + 'pt'); col.style.setProperty('--k', k.toFixed(3)); };
     units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over', 'wide'); });
-    const limit = A4.h - (name === '.main' && clause ? clause.offsetHeight + 27 + 13 : 26);
+    const limit = A4.h - (name === '.main' && clause ? clause.offsetHeight + 21 + 9 : 26);
     /** Move a block down to a height on the paper. Twice, as its margin may first have to outgrow a neighbour's. */
     const drop = (u, y) => { for (let i = 0; i < 2; i++) u.style.marginTop = parseFloat(getComputedStyle(u).marginTop) + (y - top(u)) + 'px'; };
     const end = () => Math.max(0, ...units.map(bottom));

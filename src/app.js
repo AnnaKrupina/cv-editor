@@ -227,6 +227,7 @@ function pick(w) {
   const at = ([li, n]) => { const t = document.createTreeWalker(w.el.children[li], NodeFilter.SHOW_TEXT); let x = t.nextNode(), last = x; while (x && n > x.length) { n -= x.length; last = x; x = t.nextNode(); } return [x || last, x ? n : last.length]; };
   getSelection().setBaseAndExtent(...at(w.from), ...at(w.to));
 }
+const SEE = { pl: { projects: 'Zobacz projekt', experience: 'Strona firmy', other: 'Zobacz stronę' }, en: { projects: 'View project', experience: 'Company website', other: 'View page' } }; // printed after an entry that has a link
 const LINKED = (id) => !['languages', 'skills'].includes(S.items[id]?.type);
 /** Link the chosen words; with none chosen, the entry the cursor or the pointer is in. */
 function openLinkCard(id) {
@@ -522,16 +523,17 @@ function section(sec, edit) {
   const unit = (sel, cls, kind, ...kids) => h('div', { class: `unit ${cls}${edit && same(ui.sel, sel) ? ' sel' : ''}`, 'data-sel': key(sel), 'data-unit': kind, 'data-drag': kind === 'entry' ? sel.id : undefined, onfocusin: () => edit && select(sel) }, kids);
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
   const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
-  const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id, href: S.items[id].link.trim() && url(S.items[id].link) });
+  const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id });
   const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
     return edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, u ? h('span', {}, 'Link: ' + shortUrl(u, 40)) : 'Add link');
   };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
-  // What it was comes first, then when and where, then what was done.
+  // The title alone, then where, then when, then what was done; a link closes the text in words of its own.
+  const see = (id) => LINKED(id) && S.items[id].link.trim() && h('span', { class: 'see', contentEditable: 'false', 'data-href': url(S.items[id].link) }, tie(SEE[L][kindOf(S.items[id].type)] || SEE[L].other).replace(/ /g, '\u00a0'));
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
-    : (id) => [name(id), h('div', { class: 'meta' }, when(id), org(id)), web(id), text(id, side ? '' : 'dots')];
+    : (id) => { const go = !(edit && ui.zoom === sec && !wide.matches) && see(id), body = text(id, side ? '' : 'dots'); return [name(id), h('div', { class: 'meta' }, sec === 'certificates' ? [when(id), org(id)] : [org(id), when(id)]), web(id), go ? h('div', { class: 'flow' }, body, ' ', go) : body]; };
   let body;
   if (sec === 'contact') {
     const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { remember('', 'city'); ver().city = x; }, 'City']];
@@ -541,7 +543,7 @@ function section(sec, edit) {
     body = unit({ kind: 'contact' }, 'rows', 'entry', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined })));
   } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { remember('', 'summary'); ver().summary = x; }, 'Two or three sentences about you', 'para')));
   else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))), !shownIn(sec).length && h('button', { type: 'button', class: 'addhere', 'data-ui': true, onclick: (e) => { e.stopPropagation(); addTo(sec, wide.matches && e.currentTarget.getBoundingClientRect()); } }, '+ Add'));
-  const head = unit({ kind: 'section', sec }, 'mh', 'heading', !side && sec !== 'contact' && h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec] || ownTitle(sec), 'h'));
+  const head = unit({ kind: 'section', sec }, 'mh', 'heading', T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec] || ownTitle(sec), 'h'));
   return h('section', { class: 'sec ' + (side || sec === 'contact' ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'contact' ? undefined : sec }, head, body);
 }
 /** Name and role. */

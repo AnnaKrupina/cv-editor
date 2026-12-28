@@ -76,15 +76,6 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   doc.setTitle(title); doc.setAuthor(author); doc.setLanguage(lang); doc.setCreator('CV editor');
   const all = lines(sheet).map((l) => [rank(l.box), l]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), base = sheet.getBoundingClientRect(), z = base.width / A4.w;
   const X = (x) => ((x - base.left) / z) * PT;
-  // A company at the left and its dates at the right edge are one line: spaces between them keep readers of the text from splitting it.
-  for (let i = all.length - 1; i > 0; i--) {
-    const l = all[i], prev = all[i - 1], meta = l.box.closest('.meta');
-    if (!meta || !l.box.classList.contains('when') || !meta.contains(prev.box) || Math.abs(prev.top - l.top) > 2) continue;
-    const r = document.createRange(), step = parseFloat(getComputedStyle(l.box).fontSize) * z * 0.27, gap = [];
-    r.selectNodeContents(prev.box);
-    for (let x = r.getBoundingClientRect().right; x < l.spans[0].x - step; x += step) gap.push({ text: ' ', x });
-    if (gap.length && getComputedStyle(prev.box).fontWeight === getComputedStyle(l.box).fontWeight) { prev.spans.push(...gap, ...l.spans); all.splice(i, 1); }
-  }
   const page = Array.from({ length: pages }, () => doc.addPage([A4.w * PT, A4.h * PT]));
   const where = (top) => { const y = (top - base.top) / z, i = Math.min(pages - 1, Math.max(0, Math.floor(y / period))); return [page[i], (A4.h - (y - i * period)) * PT]; };
   const fonts = {};
