@@ -450,7 +450,19 @@ function stalePdf() {
 
 /* ---------- PDF ---------- */
 const safe = (s) => s.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/[\\/:*?"<>|\s]+/g, '_');
-const pdfName = () => ['CV', safe(S.profile.name), safe(ver().company), ver().lang.toUpperCase()].filter(Boolean).join('_') + '.pdf';
+/** No two versions share a file name: a later one that would adds its role, and a number only when even that is the same. */
+function pdfName() {
+  const taken = new Set();
+  for (const id of S.versionOrder) {
+    const v = S.versions[id], name = (...more) => ['CV', safe(S.profile.name), safe(v.company), ...more].filter(Boolean).join('_');
+    const lang = v.lang.toUpperCase(), role = safe(v.headline).split('_').reduce((a, w) => ((a + '_' + w).length > 40 ? a : a ? a + '_' + w : w), '');
+    let file = name(lang);
+    if (taken.has(file.toLowerCase())) file = name(role, lang);
+    for (let i = 2, base = file; taken.has(file.toLowerCase()); i++) file = base + '_' + i;
+    taken.add(file.toLowerCase());
+    if (id === ui.ver) return file + '.pdf';
+  }
+}
 
 /** Phones get the system share sheet (Files, mail, messengers); computers get a normal download. */
 async function deliver(blob, name) {
