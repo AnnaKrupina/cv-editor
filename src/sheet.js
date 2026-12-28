@@ -45,7 +45,7 @@ export function layout(paper, onePage) {
   const EDGE = 46; // free space at the top and bottom of a page, px
   let pages = 1, dark = 1, lines = 0, tall = A4.h;
   const over = [];
-  for (const [name, full, floor] of [['.side', 11.2, 10.6], ['.main', 11, 9.8]]) {
+  for (const [name, full, floor] of [['.side', 11.2, 10.6], ['.main', 10.6, 9.8]]) {
     const col = paper.querySelector(name), units = [...col.querySelectorAll('[data-unit]')];
     const set = (fs, k) => { col.style.setProperty('--fs', fs + 'pt'); col.style.setProperty('--k', k.toFixed(3)); };
     units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over', 'wide'); });
@@ -57,14 +57,12 @@ export function layout(paper, onePage) {
     const settle = (fits, roomy = ROOMY) => {
       set(full, roomy); if (fits()) return true;
       set(full, TIGHT);
-      for (let size = full; size >= floor - 0.001; size -= 0.1) {
-        const fs = +size.toFixed(1);
-        set(fs, TIGHT);
-        if (!fits()) continue;
-        let a = TIGHT, b = roomy; // the page left over goes into the spacing
-        for (let i = 0; i < 6; i++) { const m = (a + b) / 2; set(fs, m); if (fits()) a = m; else b = m; }
-        set(fs, a); return true;
+      if (fits()) {
+        let a = TIGHT, b = roomy;
+        for (let i = 0; i < 6; i++) { const m = (a + b) / 2; set(full, m); if (fits()) a = m; else b = m; }
+        set(full, a); return true;
       }
+      for (let fs = full - 0.1; fs >= floor - 0.001; fs -= 0.1) { set(+fs.toFixed(1), TIGHT); if (fits()) return true; }
       return false;
     };
     if (onePage) {

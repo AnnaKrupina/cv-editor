@@ -520,16 +520,15 @@ function section(sec, edit) {
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
   const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
   const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id, href: S.items[id].link.trim() && url(S.items[id].link) });
-  const web = (id) => { // an entry's link is seen as the line under its title; its address is shown only on the phone, where it is edited
+  const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
     return edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, u ? shortUrl(u, 32) : 'Add link');
   };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
-  // What it was and when, then where and its address, then what was done.
+  // What it was comes first, then when and where, then what was done.
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
-    : (id) => (side ? [name(id), h('div', { class: 'meta' }, org(id), when(id)), web(id), text(id, '')]
-      : [name(id), h('div', { class: 'meta' }, org(id), when(id)), web(id), text(id, 'dots')]);
+    : (id) => [name(id), h('div', { class: 'meta' }, when(id), org(id)), web(id), text(id, side ? '' : 'dots')];
   let body;
   if (sec === 'contact') {
     const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { remember('', 'city'); ver().city = x; }, 'City']];
@@ -1110,7 +1109,7 @@ function wordsScreen() {
   const chip = (f, act, label, cls = '') => btn(f.k.label, act, 'chip ' + cls, { 'aria-label': label });
   const mine = found.filter((f) => f.hit?.exact), others = found.filter((f) => f.hit && !f.hit.exact), none = found.filter((f) => !f.hit && f.k.kind !== 'j');
   return [pick,
-    !list && h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, title ? title.k.label : ad.split('\n')[0].slice(0, 90)), h('small', {}, foreign ? `The ad is in ${LANG[other(v.lang)]}, this CV is in ${LANG[v.lang]}` : title && !title.hit ? 'This job title is not in your CV' : '')), title && !title.hit && btn('Edit role', () => { ui.over = null; if (!wide.matches) openZoom('head'); else render(); document.querySelector(`${wide.matches ? '#paper' : '#zoom'} .role`)?.focus(); }), btn('Edit ad', () => { ui.open.ad = true; render(); })),
+    !list && h('div', { class: 'item adname' }, h('div', { class: 'grow' }, h('span', {}, title ? title.k.label : ad.split('\n')[0].slice(0, 90)), h('small', {}, foreign ? `The ad is in ${LANG[other(v.lang)]}, this CV is in ${LANG[v.lang]}` : title && !title.hit ? 'This job title is not in your CV' : '')), title && !title.hit && btn('Edit role', () => { ui.over = null; if (!wide.matches) openZoom('head'); else render(); document.querySelector(`${wide.matches ? '#paper' : '#zoom'} .role`)?.focus(); }), btn('Edit ad', () => { ui.open.ad = true; render(); })),
     !all.length && h('p', { class: 'note' }, 'No keywords found in this text.'),
     group('In your CV', mine.map((f) => chip(f, () => show(f.hit.at, f.hit.said), `Show ${f.k.label}`, 'has'))),
     others.length > 0 && h('section', { class: 'part' }, h('h2', {}, 'Other wording in your CV'), h('div', { class: 'list' }, others.map((f) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, f.k.label), h('small', {}, 'Your CV: ' + f.hit.said)), !foreign && !f.hit.loose && f.hit.at.line && f.hit.said === f.hit.at.text ? btn('Replace', () => useWording(f.hit, f.k.label)) : btn('Show', () => show(f.hit.at, f.hit.said)))))),
