@@ -11,7 +11,7 @@ import { makeImage } from './image.js';
 import { fromHash, hasCv } from './link.js';
 import { pairText, qr, readPair } from './pair.js';
 import { layout } from './sheet.js';
-import { COLOURS, COLOUR_NAMES, palette } from './colours.js';
+import { COLOURS, COLOUR_NAMES, PARTS, OF_ACCENT, palette } from './colours.js';
 import { adLanguage, directions, inCv, keywords } from './words.js';
 
 let S;
@@ -601,7 +601,7 @@ const waits = (sec) => !ver().off[sec] && !shownIn(sec).length && (sec.startsWit
 const sideSecs = (print) => ['contact', ...ver().sections.filter((s) => SIDE.has(s) && (isOn(s) || (!print && waits(s))))];
 const mainSecs = (print) => [...(!ver().off.summary && (ver().summary.trim() || wide.matches) ? ['summary'] : []), ...ver().sections.filter((s) => s !== 'summary' && !SIDE.has(s) && (isOn(s) || (!print && waits(s))))];
 
-const paint = (e) => { for (const [k, v] of Object.entries(palette(S.colours))) e.style.setProperty(k, v); };
+const paint = (e, own) => { for (const [k, v] of Object.entries(palette(S.colours, own))) e.style.setProperty(k, v); };
 
 /** Build the page from the data. On a laptop it is typed on directly; on a phone every part opens large. */
 let printing = false;
@@ -939,16 +939,28 @@ function colourCard() {
       any.value = now(); own.style.setProperty('--now', now());
       own.classList.toggle('on', !COLOURS[k].includes(now()));
       [...box.children].slice(0, -1).forEach((b, i) => { const on = COLOURS[k][i] === now(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-      reset.disabled = !S.colours.side && !S.colours.accent;
+      reset.disabled = !Object.keys(S.colours).length;
     };
-    const set = (c) => { if (c === COLOURS[k][0]) delete S.colours[k]; else S.colours[k] = c; show(); touch(); };
+    const set = (c) => { if (c === COLOURS[k][0]) delete S.colours[k]; else S.colours[k] = c; if (k === 'accent') for (const x of OF_ACCENT) delete S.colours[x]; rows.forEach((f) => f()); touch(); };
     any.addEventListener('input', () => set(any.value.toLowerCase()));
     box.append(...COLOURS[k].map((c, i) => { const b = btn('', () => set(c), 'swatch', { 'aria-label': COLOUR_NAMES[k][i], title: COLOUR_NAMES[k][i] }); b.style.background = c; return b; }), own);
     rows.push(show);
     return h('div', {}, h('div', { class: 'lab' }, label), box);
   };
   const rows = [], reset = btn('Reset', () => { S.colours = {}; rows.forEach((f) => f()); touch(); });
-  const card = [row('Side column', 'side'), row('Accent', 'accent'), h('div', { class: 'btns' }, reset)];
+  // One thing at a time, or all the text of a column together.
+  const pick = (label, get, set, clear) => {
+    const input = h('input', { type: 'color' }), back = btn('↺', () => { clear(); rows.forEach((f) => f()); touch(); }, 'back1', { 'aria-label': label + ': back to the usual colour', title: 'Back to the usual colour' });
+    input.addEventListener('input', () => { set(input.value.toLowerCase()); rows.forEach((f) => f()); touch(); });
+    rows.push(() => { const [c, own] = get(); if (input.value !== c) input.value = c; back.hidden = !own; });
+    return h('div', { class: 'one' }, h('label', {}, input, label), back);
+  };
+  const group = (label, parts) => {
+    const texts = parts.filter(([k]) => k !== 'page').map(([k]) => k), all = pick('All text', () => [texts.every((k) => S.colours[k] === S.colours[texts[0]]) && S.colours[texts[0]] || palette(S.colours)[parts.find(([k]) => /text$/i.test(k))[2]], texts.some((k) => S.colours[k])], (c) => { for (const k of texts) S.colours[k] = c; }, () => { for (const k of texts) delete S.colours[k]; });
+    all.classList.add('all');
+    return h('div', { class: 'onecol', role: 'group', 'aria-label': label }, h('div', { class: 'lab' }, label), all, parts.map(([k, name, v]) => pick(name, () => [palette(S.colours)[v], !!S.colours[k]], (c) => { S.colours[k] = c; }, () => { delete S.colours[k]; })));
+  };
+  const card = [row('Side column', 'side'), row('Accent', 'accent'), group('Left column', PARTS.left), group('Right column', PARTS.right), h('div', { class: 'btns' }, reset)];
   rows.forEach((f) => f());
   return card;
 }
@@ -962,7 +974,7 @@ function drawZoom() {
   box.hidden = !sec || wide.matches;
   if (box.hidden) { box.replaceChildren(); return; }
   const done = btn('Done', closeZoom, 'main done'), list = types().includes(sec);
-  box.className = 'cv edit big'; paint(box);
+  box.className = 'cv edit big'; paint(box, false); // typing here stays dark on white
   let body;
   if (sec === 'head') body = h('div', {}, names(true));
   else if (sec === 'rodo') body = h('div', { class: 'plain' }, h('h2', {}, 'Consent'), nodes(details({ kind: sec })));

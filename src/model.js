@@ -43,7 +43,7 @@ export function initialState() {
     v: 1,
     profile: { name: '', email: '', phone: '', city: '', links: '' },
     photo: null,
-    colours: {}, // { side, accent }, only what differs from the built-in look
+    colours: {}, // { side, accent } and the keys of PARTS in colours.js, only what differs from the built-in look
     items: {},
     versions: {
       pl: newVersion('Poland PL', 'pl'),
