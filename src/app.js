@@ -60,6 +60,24 @@ function seg(options, cur, set, label) {
 }
 
 /* ---------- text you edit where it stands ---------- */
+/** Up and Down go on into the next field, as in one text. */
+function walk(e) {
+  const el = document.activeElement, s = getSelection(), box = el?.closest?.('#paper, #zoom');
+  if (!box || !el.classList.contains('ed') || !s.rangeCount || !s.isCollapsed) return;
+  const down = e.key === 'ArrowDown', all = el.getBoundingClientRect(), r = s.getRangeAt(0), c = [...r.getClientRects()].at(-1) || (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).getBoundingClientRect(), half = Math.min(c.height, 40) * 0.6;
+  if (down ? c.bottom + half < all.bottom : c.top - half > all.top) return; // there is another line in this field
+  const col = el.closest('.side, .main') || box, list = [...col.querySelectorAll('.ed')].filter((x) => x !== el && x.offsetParent).map((x) => [x, x.getBoundingClientRect()]).filter(([, b]) => (down ? b.top > c.bottom - half : b.bottom < c.top + half));
+  if (!list.length) return;
+  const edge = down ? Math.min(...list.map(([, b]) => b.top)) : Math.max(...list.map(([, b]) => b.bottom)), away = (b) => Math.max(b.left - c.left, c.left - b.right, 0);
+  const [to, b] = list.filter(([, x]) => Math.abs((down ? x.top : x.bottom) - edge) < half).sort((m, n) => away(m[1]) - away(n[1]))[0];
+  e.preventDefault();
+  to.focus({ preventScroll: true });
+  const y = down ? b.top + half : b.bottom - half, x = Math.min(Math.max(c.left, b.left + 1), b.right - 1), at = document.caretRangeFromPoint?.(x, y);
+  if (at && to.contains(at.startContainer)) s.collapse(at.startContainer, at.startOffset); else if (down) caretAt(to, 0); else caretEnd(to);
+  to.scrollIntoView({ block: 'nearest' });
+}
+/** Text from Word, a PDF or a web page: no bullets of its own, no invisible characters. */
+const tidy = (l) => l.replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/^\s*(?:[-–—•·●○■□▪▫◦‣∙*➢✓✔§\uf0a7\uf0b7]\s+|o\t\s*|\d+[.)]\t\s*)/, '').replace(/\s+/g, ' ').trim();
 /** **bold** and *italic* as separate runs. */
 const runs = (text) => text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/).filter(Boolean).map((p) => (/^\*\*[^*]+\*\*$/.test(p) ? { text: p.slice(2, -2), bold: true } : /^\*[^*]+\*$/.test(p) ? { text: p.slice(1, -1), italics: true } : { text: p }));
 const styled = (line) => runs(line).map((r) => (r.bold ? h('b', {}, r.text) : r.italics ? h('i', {}, r.text) : r.text));
@@ -95,8 +113,8 @@ function plainText(get, set, ph, cls = '', o = {}) {
   el.textContent = shown();
   el.reload = () => { if (untie(el.textContent) !== untie(shown())) el.textContent = shown(); };
   el.addEventListener('blur', () => { if (el.textContent !== shown()) { el.textContent = shown(); fitSheet(); } });
-  el.addEventListener('beforeinput', (e) => { if (/^insert(Paragraph|LineBreak)$/.test(e.inputType)) { e.preventDefault(); const all = [...el.closest('#paper, #zoom, #pop')?.querySelectorAll('.ed') || []].filter((x) => x.offsetParent); (all[all.indexOf(el) + 1] || el).focus(); } });
-  el.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s+/g, ' ')); });
+  el.addEventListener('beforeinput', (e) => { if (/^insert(Paragraph|LineBreak)$/.test(e.inputType)) { e.preventDefault(); const sec = el.classList.contains('h') && el.closest('.sec').dataset.sec; if (sec && types().includes(sec)) { const id = shownIn(sec)[0]; if (id) { select({ kind: 'item', id }); writeIn({ kind: 'item', id }); } else addItem(sec); return; } const all = [...el.closest('#paper, #zoom, #pop')?.querySelectorAll('.ed') || []].filter((x) => x.offsetParent); (all[all.indexOf(el) + 1] || el).focus(); } });
+  el.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, tidy(e.clipboardData.getData('text/plain').replace(/\s*\n\s*/g, ' '))); });
   el.addEventListener('input', () => { const t = el.textContent.replace(/\u00a0/g, ' ').replace(/\n/g, ''); if (!t) el.textContent = ''; set(t); touch(); });
   return el;
 }
@@ -133,7 +151,7 @@ function richText(get, set, ph, cls = '', o = {}) {
   el.addEventListener('beforeinput', (e) => { if (/^insert(Paragraph|LineBreak)$/.test(e.inputType)) { e.preventDefault(); split(); changed(); } });
   el.addEventListener('paste', (e) => {
     e.preventDefault();
-    e.clipboardData.getData('text/plain').split(/\r?\n/).map((l) => l.replace(/^\s*[-–•]\s+/, '').trim()).filter(Boolean).forEach((l, i) => { if (i) split(); document.execCommand('insertText', false, l); });
+    e.clipboardData.getData('text/plain').split(/\r\n|[\r\n\v\u2028]/).map(tidy).filter(Boolean).forEach((l, i) => { if (i) split(); document.execCommand('insertText', false, l); });
     changed();
   });
   el.addEventListener('input', changed);
@@ -142,6 +160,7 @@ function richText(get, set, ph, cls = '', o = {}) {
   return el;
 }
 const keepFocus = (e) => e.preventDefault();
+const arrow = (name, f) => { const b = h('button', { type: 'button', class: 'ar ' + name, 'aria-label': name === 'undo' ? 'Undo' : 'Redo', disabled: !(name === 'undo' ? undos : redos).length, onclick: f, onpointerdown: keepFocus, onmousedown: keepFocus }); return b; };
 const styleBtns = () => h('span', { class: 'fmt' }, [['bold', h('b', {}, 'B'), 'Bold'], ['italic', h('i', {}, 'I'), 'Italic']].map(([cmd, t, n]) => btn(t, () => { if (document.activeElement?.classList.contains('rich')) document.execCommand(cmd); else toast('Select some text first.'); }, '', { onpointerdown: keepFocus, onmousedown: keepFocus, 'aria-label': n, title: n })));
 
 /** Text of an item as this version shows it. Editing writes this version's language, or its own text if it has one. */
@@ -195,16 +214,24 @@ function offer() {
 const live = (tag, cls, get, extra = {}) => { const e = h(tag, { class: cls, 'data-live': true, ...extra }); e.reload = () => { e.textContent = get(); e.classList.toggle('none', !e.textContent); }; e.reload(); return e; };
 
 /* ---------- saving and undo ---------- */
-let saveTimer, pdfTimer, syncTimer, dirty = false, lastSnap = 0, settled = null, burst = 0;
-const undos = [];
+let saveTimer, syncTimer, dirty = false, since = 0, lastSnap = 0, settled = null, burst = 0, begun = 0;
+const undos = [], redos = [];
+/** Something was changed. A pause, or a few seconds of steady typing, starts a new step for Undo. */
 function touch() {
-  if (Date.now() - burst > 1200 && settled) { undos.push({ before: settled }); if (undos.length > 60) undos.shift(); }
-  burst = Date.now();
+  const now = Date.now();
+  if (now - burst > 1200 || now - begun > 4000) {
+    if (dirty && settled) seal();
+    if (settled) { undos.push({ before: settled, at: spot() }); if (undos.length > 120) undos.shift(); }
+    begun = now;
+  }
+  burst = now;
+  redos.length = 0;
+  if (!dirty) since = now;
   dirty = true;
-  $('undo').disabled = !undos.length;
+  undoButtons();
   status('Saving…');
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(flush, 250);
+  saveTimer = setTimeout(flush, Math.max(0, Math.min(250, since + 1500 - now))); // steady typing must not put saving off
   stalePdf();
   scheduleSync(2000);
 }
@@ -214,29 +241,58 @@ function seal() {
   burst = 0;
 }
 document.addEventListener('click', (e) => { if (e.target.closest?.('button')) seal(); }, true);
+function undoButtons() { document.querySelectorAll('.undo').forEach((b) => { b.disabled = !undos.length; }); document.querySelectorAll('.redo').forEach((b) => { b.disabled = !redos.length; }); }
 async function flush() {
   clearTimeout(saveTimer);
   if (!dirty) return;
   dirty = false;
   settled = clone(S);
-  if (undos.length) undos[undos.length - 1].after = settled;
+  if (undos.length && !redos.length) undos[undos.length - 1].after = settled;
   if (Date.now() - lastSnap > 10 * 60e3) { lastSnap = Date.now(); snapshot(S, 'Automatic'); }
   if (await save(S)) status('Saved');
   else { status('Not saved!', true); toast('Could not save on this device. Save a backup from the menu.'); }
 }
-async function undo() {
-  if (dirty) await flush();
-  const u = undos.pop();
-  if (!u) return;
-  // Take back only that change, so edits that arrived from another device since then stay.
-  assignDeep(S, repair(merge(u.after || S, S, u.before)));
-  fixUi();
-  dirty = true; burst = 0;
-  await flush();
-  if (undos.length) undos[undos.length - 1].after = settled;
-  $('undo').disabled = !undos.length;
-  stalePdf(); render(); scheduleSync(2000);
+/** The field being typed in, so that Undo can put the cursor back into it. */
+const field$ = (e) => e?.classList?.contains('ed') && e.closest('[data-sel]');
+function spot() {
+  const e = document.activeElement, u = field$(e);
+  return u ? { ver: ui.ver, zoom: ui.zoom, sel: u.dataset.sel, i: [...u.querySelectorAll('.ed')].indexOf(e) } : null;
 }
+const fieldAt = (p) => p && document.querySelectorAll(`${wide.matches ? '#paper' : '#zoom'} [data-sel="${p.sel}"] .ed`)[p.i];
+/** Put the cursor after `n` letters of a field. */
+function caretAt(el, n) {
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let x = w.nextNode(), last = null;
+  while (x && n > x.length) { n -= x.length; last = x; x = w.nextNode(); }
+  const at = x || last, s = getSelection();
+  el.focus({ preventScroll: true });
+  if (at) s.collapse(at, x ? n : at.length); else caretEnd(el);
+}
+function step(from, to, back) {
+  seal();
+  const u = from.pop();
+  if (!u) return;
+  // Only that change is taken back or made again, so edits that arrived from another device since then stay.
+  assignDeep(S, repair(back ? merge(u.after || S, S, u.before) : merge(u.before, S, u.after)));
+  to.push(u);
+  if (u.at && S.versions[u.at.ver] && u.at.ver !== ui.ver) ui.ver = u.at.ver;
+  if (!wide.matches && u.at?.zoom && ui.zoom) ui.zoom = u.at.zoom;
+  fixUi();
+  const was = (fieldAt(u.at)?.innerText || '').replace(/\n/g, '');
+  dirty = true; since = Date.now(); burst = 0;
+  settled = clone(S);
+  flush(); undoButtons();
+  cancelAnimationFrame(drawTimer);
+  render(); scheduleSync(2000);
+  const e = wide.matches || ui.zoom ? fieldAt(u.at) : null;
+  if (!e) return;
+  // The cursor goes to the end of what changed.
+  const now = e.innerText.replace(/\n/g, '');
+  let k = 0; while (k < now.length && k < was.length && now[now.length - 1 - k] === was[was.length - 1 - k]) k++;
+  let p = 0; while (p < now.length && p < was.length && now[p] === was[p]) p++;
+  caretAt(e, Math.max(p, now.length - k));
+}
+const undo = () => step(undos, redos, true), redo = () => step(redos, undos, false);
 function status(t, bad) { const e = $('status'); e.textContent = t; e.classList.toggle('bad', !!bad); }
 function fixUi() {
   if (!S.versions[ui.ver]) ui.ver = S.versionOrder[0];
@@ -244,9 +300,10 @@ function fixUi() {
 }
 async function replaceState(next, why) {
   await snapshot(S, why);
+  seal();
   assignDeep(S, repair(clone(next)));
   ui.sel = null; fixUi();
-  burst = 0; touch(); await flush(); render();
+  touch(); await flush(); render();
 }
 const removed = (text) => toast(text, 'Undo', undo);
 
@@ -319,7 +376,10 @@ const url = (s) => (/^[a-z]+:/i.test(s.trim()) ? s.trim() : 'https://' + s.trim(
 const bare = (s) => s.trim().replace(/^https?:\/\/(www\.)?/, '').replace(/([^-])\/$/, '$1'); // an address ending in a hyphen keeps its slash, or the next line is read as its continuation
 const phone = (s) => { const d = s.replace(/[^\d+]/g, ''), m = d.match(/^(?:\+?48)?(\d{3})(\d{3})(\d{3})$/); return m ? (d.length > 9 ? '+48 ' : '') + m.slice(1).join(' ') : s.trim(); };
 const nb = (s) => s.replace(/ /g, '\u00a0');
-const secTitle = (sec) => (ver().titles[sec] || '').trim() || SECTION_TITLES[ver().lang][sec];
+const kindOf = (sec) => (sec.startsWith('own-') ? 'other' : sec); // a section of one's own works like "Other"
+const types = () => [...TYPES, ...new Set([...ver().sections, ...Object.values(S.items).map((i) => i.type)].filter((t) => t.startsWith('own-')))];
+const ownTitle = (sec) => Object.values(S.versions).map((v) => (v.titles[sec] || '').trim()).find(Boolean) || (ver().lang === 'pl' ? 'Nowa sekcja' : 'New section');
+const secTitle = (sec) => (ver().titles[sec] || '').trim() || SECTION_TITLES[ver().lang][sec] || ownTitle(sec);
 const plain = (s) => s.replace(/\*+/g, '').trim();
 const itemName = (id) => plain(value(S.items[id], id, ver(), 'title')) || plain(value(S.items[id], id, ver(), 'text').split('\n')[0]) || 'New entry';
 const shownIn = (sec) => orderedItems(S, ver(), sec).filter((id) => ver().show[id]);
@@ -335,7 +395,7 @@ function readDates(text) {
     const t = s.trim().toLowerCase(), m = t.match(/^(\d{1,2})\s*[./-]\s*(\d{4})$/), w = t.match(/^(\p{L}{3,})\.?\s+(\d{4})(?:\s*r\.?)?$/u), i = w ? MONTH_WORDS.findIndex((x) => x.test(w[1])) : -1;
     return m ? m[1].padStart(2, '0') + '/' + m[2] : i >= 0 ? String(i + 1).padStart(2, '0') + '/' + w[2] : s.trim();
   };
-  const [a, ...b] = untie(text).split(/\s*[–—]\s*|\s+-\s*|\s*-\s+/), end = b.join(' – ').trim();
+  const [a, ...b] = untie(text).replace(/(\d{4})-(?=\d{4}|\d{1,2}[./]\d{4}|\p{L})/gu, '$1 – ').split(/\s*[–—]\s*|\s+-\s*|\s*-\s+/), end = b.join(' – ').trim();
   const now = /^(obecnie|nadal|teraz|present|now|current|ongoing|today)\.?$/i.test(end);
   return { start: one(a), end: now ? '' : one(end), now };
 }
@@ -365,9 +425,9 @@ function section(sec, edit) {
   const T = (get, set, ph, cls, o = {}) => (edit ? plainText(get, set, ph, cls, { lang: L, ...o }) : h('div', { class: cls, 'data-href': o.href }, tie(get())));
   const R = (get, set, ph, cls = '') => (edit ? richText(get, set, ph, cls, { lang: L }) : h('ul', { class: 'rich ' + cls }, get().split('\n').map((l) => l.replace(/^\s*[-–•]\s+/, '')).filter((l) => l.trim()).map((l) => h('li', {}, styled(tie(l))))));
   const unit = (sel, cls, kind, ...kids) => h('div', { class: `unit ${cls}${edit && same(ui.sel, sel) ? ' sel' : ''}`, 'data-sel': key(sel), 'data-unit': kind, 'data-drag': kind === 'entry' ? sel.id : undefined, onfocusin: () => edit && select(sel) }, kids);
-  const when = (id) => HAS_DATES.has(S.items[id].type) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
-  const org = (id) => { const ph = TYPE_UI[S.items[id].type][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt'), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
-  const name = (id) => T(...bind(id, 'title'), TYPE_UI[S.items[id].type][1], 't opt', { href: S.items[id].link.trim() && url(S.items[id].link) });
+  const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
+  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt'), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
+  const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { href: S.items[id].link.trim() && url(S.items[id].link) });
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
   // What it was comes first, then when and where, then what was done.
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
@@ -381,7 +441,7 @@ function section(sec, edit) {
     body = unit({ kind: 'contact' }, 'rows', 'entry', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined })));
   } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { remember('', 'summary'); ver().summary = x; }, 'Two or three sentences about you', 'para')));
   else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))), !shownIn(sec).length && h('button', { type: 'button', class: 'addhere', 'data-ui': true, onclick: (e) => { e.stopPropagation(); addTo(sec, wide.matches && e.currentTarget.getBoundingClientRect()); } }, '+ Add'));
-  const head = unit({ kind: 'section', sec }, 'mh', 'heading', !side && sec !== 'contact' && h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec], 'h'));
+  const head = unit({ kind: 'section', sec }, 'mh', 'heading', !side && sec !== 'contact' && h('i', { class: 'tick', 'data-fill': true }), T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec] || ownTitle(sec), 'h'));
   return h('section', { class: 'sec ' + (side || sec === 'contact' ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'contact' ? undefined : sec }, head, body);
 }
 /** Name and role. */
@@ -391,20 +451,21 @@ function names(edit) {
 }
 // A CV being started shows the usual sections before anything is in them. On screen only, never in the PDF.
 const USUAL = new Set(['experience', 'projects', 'education', 'skills', 'languages', 'certificates']);
-const waits = (sec) => USUAL.has(sec) && !ver().off[sec] && !shownIn(sec).length && TYPES.reduce((n, t) => n + shownIn(t).length, 0) < 6;
+const waits = (sec) => !ver().off[sec] && !shownIn(sec).length && (sec.startsWith('own-') ? ver().titles[sec] !== undefined : USUAL.has(sec) && types().reduce((n, t) => n + shownIn(t).length, 0) < 6);
 const sideSecs = (print) => ['contact', ...ver().sections.filter((s) => SIDE.has(s) && (isOn(s) || (!print && waits(s))))];
 const mainSecs = (print) => [...(!ver().off.summary && (ver().summary.trim() || wide.matches) ? ['summary'] : []), ...ver().sections.filter((s) => s !== 'summary' && !SIDE.has(s) && (isOn(s) || (!print && waits(s))))];
 
 const paint = (e) => { for (const [k, v] of Object.entries(palette(S.colours))) e.style.setProperty(k, v); };
 
 /** Build the page from the data. On a laptop it is typed on directly; on a phone every part opens large. */
+let printing = false;
 function drawSheet(print) { // print: without what is on screen only
-  print = print === true;
+  print = print === true || printing;
   const v = ver(), edit = wide.matches, old = $('paper');
   hideTools();
   readyPhoto();
   const foot = v.rodo && clause(v), pic = v.photo && S.photo, room = v.photo && !S.photo && !print, begun = print || S.profile.phone.trim() || S.profile.email.trim();
-  const paper = h('article', { id: 'paper', lang: v.lang, class: 'cv' + (edit ? ' edit' : '') + (pic || room ? ' withphoto' : '') + (begun ? '' : ' start') }, h('div', { class: 'back' }), h('div', { class: 'limit', 'data-ui': true }, 'End of the page'),
+  const paper = h('article', { id: 'paper', lang: v.lang, class: 'cv' + (v.onePage ? ' one' : '') + (edit ? ' edit' : '') + (pic || room ? ' withphoto' : '') + (begun ? '' : ' start') }, h('div', { class: 'back' }), h('div', { class: 'limit', 'data-ui': true }, 'End of the page'),
     h('div', { class: 'side' },
       pic && h('button', { type: 'button', class: 'pic', 'aria-label': 'Change photo', onclick: (e) => { e.stopPropagation(); openPop({ kind: 'photo' }, e.currentTarget.getBoundingClientRect()); } }, photoSrc && h('img', { src: photoSrc, alt: 'Photo' })),
       room && h('button', { type: 'button', class: 'pic empty', 'data-ui': true, onclick: (e) => { e.stopPropagation(); pickPhoto(); } }, h('b', {}, '+'), 'Add photo'),
@@ -494,6 +555,14 @@ async function deliver(blob, name) {
   return true;
 }
 
+/** The sheet itself goes to the printer; the rest of the screen is left out by the style sheet. */
+async function printCv() {
+  document.activeElement?.blur?.();
+  await readyPhoto(); drawSheet(true);
+  if (fitted.over.length) { drawSheet(); openOver('long'); return; }
+  window.print();
+}
+
 let ready = null; // a finished file waiting for a second tap, as phones allow sharing only right after a tap
 async function exportPdf(anyway) { try { await toPdf(anyway); } finally { drawSheet(); } }
 async function toPdf(anyway) {
@@ -517,18 +586,20 @@ function hideItem(id) { delete ver().show[id]; if (ui.sel?.id === id) ui.sel = n
 /** An entry this version has never placed goes among the others by its start date, newest first. */
 function place(id) {
   const v = ver(), sec = home(id), at = (x) => { const m = S.items[x].start.match(/^(\d{2})\/(\d{4})$/); return m ? m[2] + m[1] : ''; };
-  if (!HAS_DATES.has(sec) || !at(id) || v.order[sec]?.includes(id)) return;
+  if (!HAS_DATES.has(kindOf(sec)) || !at(id) || v.order[sec]?.includes(id)) return;
   const ids = orderedItems(S, v, sec).filter((x) => x !== id), i = ids.findIndex((x) => v.show[x] && at(x) && at(x) <= at(id));
   if (i >= 0) v.order[sec] = [...ids.slice(0, i), id, ...ids.slice(i)];
 }
 function showItem(id) { place(id); ver().show[id] = true; delete ver().off[home(id)]; closePop(); touch(); render(); }
-function hideSection(sec) { ver().off[sec] = true; ui.sel = null; ui.zoom = null; closePop(); touch(); render(); removed('Section hidden.'); }
+function hideSection(sec) {
+  if (sec.startsWith('own-') && !Object.values(S.items).some((i) => i.type === sec)) { ver().sections = ver().sections.filter((x) => x !== sec); delete ver().titles[sec]; } else ver().off[sec] = true;
+  ui.sel = null; ui.zoom = null; closePop(); touch(); render(); removed('Section hidden.'); }
 function showSection(sec) { delete ver().off[sec]; touch(); render(); }
 function addItem(type, after) {
   const id = uid(), v = ver(), rest = orderedItems(S, v, type);
   S.items[id] = newItem(type);
   // Newest first: a new entry with dates starts at the top of its section.
-  if (after) v.order[type] = rest.flatMap((x) => (x === after ? [x, id] : [x])); else if (HAS_DATES.has(type)) v.order[type] = [id, ...rest];
+  if (after) v.order[type] = rest.flatMap((x) => (x === after ? [x, id] : [x])); else if (HAS_DATES.has(kindOf(type))) v.order[type] = [id, ...rest];
   v.show[id] = true; delete v.off[type];
   if (!wide.matches) ui.zoom = type;
   ui.sel = { kind: 'item', id };
@@ -563,6 +634,14 @@ function select(sel) {
   if (dropped) document.querySelectorAll('.unit.entry').forEach((e) => { if (!S.items[e.dataset.drag]) e.remove(); });
   fitSheet();
 }
+function addSection() {
+  const sec = 'own-' + uid(), v = ver();
+  v.sections = [...v.sections, sec]; v.titles[sec] = ownTitle(sec);
+  if (!wide.matches) ui.zoom = sec;
+  touch(); render();
+  const e = document.querySelector(`${wide.matches ? '#paper' : '#zoom'} [data-sec="${sec}"] .h`);
+  e.scrollIntoView({ block: 'center' }); e.focus(); getSelection().selectAllChildren(e);
+}
 function addLink() { ui.newLink = true; drawSheet(); if (ui.zoom) drawZoom(); const all = [...document.querySelectorAll(wide.matches ? '#paper .rows .ed' : '#zoom .rows .ed')]; all.at(-1)?.focus(); }
 const hiddenIn = (sec) => orderedItems(S, ver(), sec).filter((id) => !ver().show[id]);
 /** Add to a section: straight away, or with the hidden entries to choose from. */
@@ -574,7 +653,7 @@ function moveItem(id, d) {
   [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
   setOrder(sec, ids); touch(); render();
 }
-function setSections(list) { const v = ver(); v.sections = ['summary', ...list, ...[...v.sections, ...TYPES].filter((t, i, a) => t !== 'summary' && !list.includes(t) && a.indexOf(t) === i)]; }
+function setSections(list) { const v = ver(); v.sections = ['summary', ...list, ...[...v.sections, ...types()].filter((t, i, a) => t !== 'summary' && !list.includes(t) && a.indexOf(t) === i)]; }
 
 /* ---------- laptop: what can be done with the block under the pointer ---------- */
 let hot = null, coolTimer;
@@ -662,8 +741,8 @@ function details(sel) {
     return [
       !wide.matches && h('div', { class: 'btns three' }, btn('Hide', () => hideItem(id)), btn('Move up', () => step(-1), '', { disabled: i < 1 }), btn('Move down', () => step(1), '', { disabled: i > ids.length - 2 })),
       wrongLang(it, id, v) && h('p', { class: 'note' }, `This is the ${LANG[other(v.lang)]} text. What you type becomes the ${LANG[v.lang]} one.`),
-      HAS_DATES.has(it.type) && field('Link', () => S.items[id]?.link, (x) => { S.items[id].link = x; }, { plain: true, inputMode: 'url' }),
-      HAS_PLACE.has(it.type) && field('City', ...bind(id, 'place'), { lang: v.lang }),
+      HAS_DATES.has(kindOf(it.type)) && field('Link', () => S.items[id]?.link, (x) => { S.items[id].link = x; }, { plain: true, inputMode: 'url' }),
+      HAS_PLACE.has(kindOf(it.type)) && field('City', ...bind(id, 'place'), { lang: v.lang }),
       late.length > 0 && btn(`Change in ${places(late)} too`, () => { closePop(); carry(mine); }),
       btn('Delete from all versions', () => { removeItem(id); ui.sel = null; closePop(); touch(); render(); removed('Deleted from all versions.'); }, 'danger'),
     ];
@@ -727,7 +806,7 @@ function drawZoom() {
   const sec = ui.zoom, box = $('zoom'), y = box.scrollTop;
   box.hidden = !sec || wide.matches;
   if (box.hidden) { box.replaceChildren(); return; }
-  const done = btn('Done', closeZoom, 'main done'), list = TYPES.includes(sec);
+  const done = btn('Done', closeZoom, 'main done'), list = types().includes(sec);
   box.className = 'cv edit big'; paint(box);
   let body;
   if (sec === 'head') body = h('div', {}, names(true));
@@ -740,7 +819,7 @@ function drawZoom() {
       body.append(...(list ? hiddenIn(sec) : []).map((id) => h('div', { class: 'away' }, h('span', {}, itemName(id)), btn('Show', () => showItem(id)))), btn('Hide this section', () => hideSection(sec), 'quiet'));
     }
   }
-  box.replaceChildren(h('div', { class: 'zbar' }, list && btn('Add', () => addItem(sec), '', { 'aria-label': 'Add to ' + secTitle(sec) }), styleBtns(), done), body);
+  box.replaceChildren(h('div', { class: 'zbar' }, list && btn('Add', () => addItem(sec), '', { 'aria-label': 'Add to ' + secTitle(sec) }), arrow('undo', undo), arrow('redo', redo), styleBtns(), done), body);
   box.scrollTop = y;
 }
 
@@ -754,6 +833,7 @@ async function setPhoto(f) {
     g.drawImage(img, 0, 0, c.width, c.height);
     seal();
     S.photo = { src: c.toDataURL('image/jpeg', 0.85), zoom: 1, x: 0.5, y: 0.3 }; ver().photo = true;
+    $('toast').hidden = true;
     touch(); render();
     if (had) removed('Photo replaced.');
   } catch { toast('This photo could not be opened. Try a JPG or PNG.'); } finally { URL.revokeObjectURL(u); }
@@ -860,11 +940,11 @@ function menuScreen() {
   if (ui.open.history) history().then((l) => hist.replaceChildren(...(l.length ? l.map((s) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, new Date(s.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })), h('small', {}, s.why)), btn('Restore', async () => { await replaceState(s.state, 'Before restoring'); ui.over = null; render(); toast('Restored.'); }))) : [h('p', { class: 'note' }, 'Nothing here yet.')])));
   const when = (k) => local.get(k) && new Date(local.get(k)).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const part = (title, ...kids) => h('section', { class: 'part' }, h('h2', {}, title), kids);
-  const v = ver(), gone = TYPES.filter((t) => !isOn(t)), other = part('Other devices', devices(cfg, when)), bare = !cfg && !Object.keys(S.items).length;
+  const v = ver(), gone = types().filter((t) => !isOn(t)), other = part('Other devices', devices(cfg, when)), bare = !cfg && !Object.keys(S.items).length;
   return [
     bare && other, // nothing here yet: the CV is most likely on another device
     part('Sections', h('div', { class: 'btns' }, v.off.summary && btn('Show ' + SECTION_TITLES[v.lang].summary, () => { ui.over = null; showSection('summary'); }), !v.photo && btn('Show photo', () => { v.photo = true; ui.over = null; touch(); render(); }), !v.rodo && btn('Show consent', () => { v.rodo = true; ui.over = null; touch(); render(); }),
-      gone.map((t) => btn((v.off[t] ? 'Show ' : 'Add ') + secTitle(t), () => { ui.over = null; if (v.off[t] && shownIn(t).length) showSection(t); else if (hiddenIn(t).length) { hiddenIn(t).forEach((id) => { v.show[id] = true; }); showSection(t); } else { addItem(t); } })))),
+      gone.map((t) => btn((v.off[t] ? 'Show ' : 'Add ') + secTitle(t), () => { ui.over = null; if (v.off[t] && shownIn(t).length) showSection(t); else if (hiddenIn(t).length) { hiddenIn(t).forEach((id) => { v.show[id] = true; }); showSection(t); } else { addItem(t); } })), btn('+ New section', () => { ui.over = null; render(); addSection(); }))),
     part('Colours', h('div', { class: 'btns' }, btn('Change colours', () => { ui.over = null; render(); openPop({ kind: 'colours' }, { left: innerWidth, bottom: 60 }); $('stage').scrollTop = 0; }))),
     !bare && other,
     part('Backup', when('backup') && h('p', { class: 'note' }, 'Last saved ' + when('backup') + '.'),
@@ -874,7 +954,7 @@ function menuScreen() {
 }
 /** The CV does not fit on its one page: say what is left over instead of exporting a cut file. */
 function longScreen() {
-  const ids = overIds(), whole = TYPES.filter((t) => isOn(t) && shownIn(t).every((id) => ids.includes(id)));
+  const ids = overIds(), whole = types().filter((t) => isOn(t) && shownIn(t).every((id) => ids.includes(id)));
   return [h('p', {}, `${ver().name} is about ${fitted.lines} ${fitted.lines === 1 ? 'line' : 'lines'} too long for one page. Shorten any text, or hide what does not fit:`),
     h('div', { class: 'list' }, whole.map((t) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, secTitle(t)), h('small', {}, 'Whole section')), btn('Hide', () => { ver().off[t] = true; touch(); render(); }))),
       ids.filter((id) => !whole.includes(home(id))).map((id) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, itemName(id)), h('small', {}, secTitle(home(id)))), btn('Hide', () => { delete ver().show[id]; touch(); render(); }))))];
@@ -996,6 +1076,31 @@ function openCard() {
   return [btn('Choose a file', () => file.click(), 'main'), link, file];
 }
 
+/** Move to a new version of the editor without being asked, but never while something is being typed or chosen. */
+function keepUpdated() {
+  const sw = navigator.serviceWorker, mine = new URL(document.querySelector('script[src^="app.js"]').src).searchParams.get('v');
+  let late = false, looked = Date.now();
+  const go = async () => {
+    if (!late || printing || dragging || (!document.hidden && (busy() || ui.pop || ui.over || ui.zoom || !$('toast').hidden))) return;
+    late = false;
+    if (dirty) await flush();
+    if (ui.sel) dropEmpty(ui.sel);
+    sessionStorage.setItem('cv-editor:scroll', $('stage').scrollTop);
+    location.reload();
+  };
+  const ask = () => new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = (e) => ok(e.data); setTimeout(ok, 3000); sw.controller?.postMessage('build', [c.port2]); });
+  const check = async () => { const now = await ask(); if (now && now !== mine) { late = true; go(); } };
+  sw.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    const look = () => { if (navigator.onLine && Date.now() - looked > 60e3) { looked = Date.now(); reg.update().catch(() => {}); } };
+    setInterval(look, 5 * 60e3);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+    addEventListener('focus', look); addEventListener('online', look);
+  }).catch((e) => console.error(e));
+  sw.addEventListener('controllerchange', check);
+  setInterval(go, 2000);
+  document.addEventListener('visibilitychange', go);
+}
+
 async function start() {
   await loadFonts();
   S = await load();
@@ -1022,13 +1127,14 @@ async function start() {
   $('format').append(...styleBtns().childNodes);
   render();
   status('Saved');
+  $('stage').scrollTop = +sessionStorage.getItem('cv-editor:scroll') || 0; sessionStorage.removeItem('cv-editor:scroll');
   tellLink(told);
   addEventListener('hashchange', async () => { // the link opened in a tab where the editor already runs
     if (!hasCv(location.hash)) return;
     await flush();
     const before = S, said = await openLink();
     await dropFellowships();
-    if (S !== before) { settled = clone(S); undos.length = 0; $('undo').disabled = true; ui.sel = null; fixUi(); render(); }
+    if (S !== before) { settled = clone(S); undos.length = redos.length = 0; undoButtons(); ui.sel = null; fixUi(); render(); }
     tellLink(said);
   });
   navigator.storage?.persist?.().catch(() => {});
@@ -1042,9 +1148,17 @@ async function start() {
   addEventListener('online', () => { scheduleSync(300); });
   addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { if (ui.pop) closePop(); else if (ui.over) { ui.over = null; render(); } else if (ui.zoom) closeZoom(); else if (ui.sel) { document.activeElement?.blur?.(); select(null); } }
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ') { e.preventDefault(); undo(); }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      // The letter, or its place on a keyboard that types another alphabet.
+      const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : { KeyZ: 'z', KeyY: 'y', KeyP: 'p' }[e.code];
+      if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) && k !== 'p') return;
+      if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } else if (k === 'y') { e.preventDefault(); redo(); } else if (k === 'p') { e.preventDefault(); printCv(); }
+    }
+    if (/^Arrow(Up|Down)$/.test(e.key) && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) walk(e);
   });
-  $('undo').addEventListener('click', undo);
+  for (const [q, f] of [['#undo', undo], ['#redo', redo]]) { const b = document.querySelector(q); b.addEventListener('click', f); b.addEventListener('mousedown', keepFocus); b.addEventListener('pointerdown', keepFocus); }
+  addEventListener('beforeinput', (e) => { if (/^history(Undo|Redo)$/.test(e.inputType) && e.target.isContentEditable) { e.preventDefault(); if (e.inputType === 'historyUndo') undo(); else redo(); } else if (/^format(?!Bold|Italic)/.test(e.inputType)) e.preventDefault(); }, true);
+  addEventListener('beforeprint', () => { printing = true; drawSheet(); }); addEventListener('afterprint', () => { printing = false; drawSheet(); });
   $('open').addEventListener('click', (e) => openPop({ kind: 'open' }, e.currentTarget.getBoundingClientRect()));
   $('pdf').addEventListener('click', () => exportPdf());
   $('menu').addEventListener('click', () => openOver('menu'));
@@ -1067,11 +1181,7 @@ async function start() {
     if (e.key !== STATE_KEY || !e.newValue || dirty) return;
     try { const n = JSON.parse(e.newValue).state; if (isState(n) && !equal(n, S)) { assignDeep(S, repair(n)); fixUi(); settled = clone(S); stalePdf(); showRemote(); } } catch { /* ignore a half-written value */ }
   });
-  if (('serviceWorker' in navigator && location.protocol === 'https:') || location.hostname === 'localhost') {
-    const had = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js').catch((e) => console.error(e));
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) toast('A new version of the editor is ready.', 'Reload', async () => { await flush(); location.reload(); }); });
-  }
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) keepUpdated();
   scheduleSync(300);
 }
 start();
