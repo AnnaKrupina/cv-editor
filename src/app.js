@@ -526,7 +526,7 @@ function section(sec, edit) {
   const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
-    return edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, u ? shortUrl(u, 32) : 'Add link');
+    return edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, u ? h('span', {}, 'Link: ' + shortUrl(u, 40)) : 'Add link');
   };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
   // What it was comes first, then when and where, then what was done.
@@ -978,7 +978,7 @@ function versionTools(id) {
   return [
     nameField(v),
     h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Language'), seg([['pl', 'Polish'], ['en', 'English']], v.lang, (l) => { if (l === v.lang) return; if (v.rodoText === RODO[v.lang]) v.rodoText = RODO[l]; v.lang = l; touch(); render(); }, 'Language')),
-    h('div', { class: 'btns' }, btn('Keywords', () => { if (id !== ui.ver) setVersion(id); ui.open.ad = !ver().ad; ui.open.list = null; openOver('words'); }), btn('Duplicate', () => newCv(id)), S.versionOrder.length > 1 && btn('Delete', () => deleteVersion(id), 'danger')),
+    h('div', { class: 'btns' }, btn('Duplicate', () => newCv(id)), S.versionOrder.length > 1 && btn('Delete', () => deleteVersion(id), 'danger')),
   ];
 }
 function versionList() {
@@ -1360,6 +1360,7 @@ async function start() {
   $('open').addEventListener('click', (e) => openPop({ kind: 'open' }, e.currentTarget.getBoundingClientRect()));
   $('pdf').addEventListener('click', (e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); if (ui.pop?.kind === 'save') closePop(); else openPop({ kind: 'save' }, { left: b.right - 220, bottom: b.bottom }); });
   $('menu').addEventListener('click', () => openOver('menu'));
+  $('keys').addEventListener('click', () => { ui.open.ad = !ver().ad; ui.open.list = null; openOver('words'); });
   $('long').addEventListener('click', () => openOver('long'));
   // A picture may also be dropped anywhere on the editor, or pasted.
   const filesIn = (d) => !!d && [...d.types].includes('Files'), picture = (d) => [...d?.files || []].find((f) => /^image\//.test(f.type)), over = (on) => $('stage').classList.toggle('dropping', on);
