@@ -485,6 +485,9 @@ function icon(name) {
   p.setAttribute('d', ICONS[name]); p.setAttribute('fill', 'currentColor'); svg.append(p);
   return svg;
 }
+const siteWords = (s) => siteOf(s) || bare(s).split(/[/?#]/)[0];
+/** The company's name already says the site's: then the site is not printed again, and the company's line carries the link and the chain. */
+const twice = (id) => { const l = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), name = l(value(S.items[id], id, ver(), 'org')), to = S.items[id].link.trim(), words = to && siteWords(to), site = to && l(words.replace(/\.[a-z]+$/, '')); return !!to && (name === l(words) || (site.length > 3 && name.includes(site))); };
 const linkList = () => S.profile.links.split('\n').filter((x) => x.trim());
 /** Phone, email, links and city in this version's order; what it does not list yet goes last. */
 function contactIds() {
@@ -543,10 +546,10 @@ function section(sec, edit) {
   const R = (get, set, ph, cls = '') => (edit ? richText(get, set, ph, cls, { lang: L }) : h('ul', { class: 'rich ' + cls }, get().split('\n').map((l) => l.replace(/^\s*[-–•]\s+/, '')).filter((l) => l.trim()).map((l) => h('li', {}, styled(tie(l))))));
   const unit = (sel, cls, kind, ...kids) => h('div', { class: `unit ${cls}${edit && same(ui.sel, sel) ? ' sel' : ''}`, 'data-sel': key(sel), 'data-unit': kind, 'data-drag': kind === 'entry' || kind === 'row' ? sel.id : undefined, onfocusin: () => edit && select(sel) }, kids);
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
-  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
+  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id, href: linkAt(id) === 'own' && twice(id) ? url(S.items[id].link) : undefined }), goes(id, true), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
   const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id });
   // The link of an entry stands beside its date and says where it goes: the sign and the name of the site.
-  const goes = (id) => linkAt(id) === 'own' && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, icon(siteIcon(S.items[id].link)), h('span', { class: 'to', 'data-href': url(S.items[id].link) }, siteOf(S.items[id].link) || siteName(S.items[id].link).split('/')[0]));
+  const goes = (id, bare) => linkAt(id) === 'own' && twice(id) === !!bare && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), 'data-href': bare ? url(S.items[id].link) : undefined, onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, icon(siteIcon(S.items[id].link)), !bare && h('span', { class: 'to', 'data-href': url(S.items[id].link) }, siteWords(S.items[id].link)));
   const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };

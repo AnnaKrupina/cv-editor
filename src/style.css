@@ -56,7 +56,7 @@ header{grid-area:1/1;display:flex;align-items:center;gap:4px;background:#fff;bor
 /* name and level stay close: with a wide gap many programs read them as two columns */
 #paper .items.languages{display:table}#paper .languages .entry{display:table-row}#paper .languages .entry>*{display:table-cell}#paper .languages .t{padding-right:.8em}.big .languages .entry{display:flex;align-items:baseline;gap:.6em}.inside .languages .entry+.entry{margin-top:0}/* year and issuer of a certificate share a line */
 .side .certificates .meta{display:flex;column-gap:.55em}
-.org[data-href]:not([data-href=""]),.t[data-href]:not([data-href=""]){text-decoration:underline;text-decoration-thickness:.06em;text-underline-offset:.16em}.side .lnk{color:var(--onlnk)}.lnk{color:#0b57d0;text-decoration:underline;text-decoration-thickness:.06em;text-underline-offset:.16em}
+.side .lnk{color:var(--onlnk)}.lnk{color:#0b57d0;text-decoration:underline;text-decoration-thickness:.06em;text-underline-offset:.16em}
 .weblink span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.weblink{display:block;max-width:100%;margin:8px 0;min-height:44px;padding:8px 16px;background:var(--soft);color:#1c1c1e;font:600 16px/1.3 system-ui,-apple-system,sans-serif}#format .txt,.zbar .fmt .txt{width:auto;padding:0 12px}.linkin{width:100%;min-height:44px;padding:9px 12px;border:1px solid #c4c4ca;border-radius:8px}.note.bad{color:var(--bad)}
 .clause{position:absolute;left:217pt;width:363pt;bottom:13pt;font-size:7.500pt;line-height:1.250;color:#666a75}
 .limit{display:none}.long .limit{display:block;position:absolute;left:0;right:0;top:var(--end);border-top:2px dashed var(--bad);color:var(--bad);font-size:11px;padding:2px 12px;text-align:right;z-index:3}
