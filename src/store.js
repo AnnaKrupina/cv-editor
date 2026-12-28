@@ -30,6 +30,11 @@ export const local = {
 export const STATE_KEY = LS + 'state';
 
 export async function load() {
+  // The connection is kept twice as well: Safari writes localStorage late, and a page closed at once would lose it.
+  try {
+    const cfg = local.get('sync');
+    if (cfg) await put('sync', cfg); else { const kept = await get('sync'); if (kept) local.set('sync', kept); }
+  } catch { /* only one copy available */ }
   const a = local.get('state');
   let b = null;
   try { b = await get('state'); } catch { /* only one copy available */ }
@@ -84,7 +89,12 @@ export async function connect(token, repo) {
   if ((await r.json()).private !== true) throw new SyncError('This repository is public, so your CV was not sent. Make it private first.');
   if (local.get('sync')?.repo !== cfg.repo) local.del('base');
   local.set('sync', cfg);
+  try { await put('sync', cfg); } catch { /* kept once */ }
   return cfg;
+}
+export async function disconnect() {
+  local.del('sync'); local.del('base');
+  try { await idb('readwrite', (s) => s.delete('sync')); } catch { /* it was kept once */ }
 }
 
 const FILE = '/contents/cv.json';

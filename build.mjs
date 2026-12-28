@@ -6,7 +6,7 @@ const r = await build({ entryPoints: ['src/app.js'], bundle: true, minify: true,
 const js = r.outputFiles[0].text, css = readFileSync('src/style.css', 'utf8');
 const html = readFileSync('src/index.html', 'utf8').replace('/*CSS*/', () => css);
 // The key in a scanned code leaves the address before anything else is loaded.
-const FIRST = `if(/^#key=./.test(location.hash)){window.cvKey=location.hash.slice(5);history.replaceState(null,'',location.pathname+location.search)}`;
+const FIRST = `{const k=/^#key=./.test(location.hash);if(k)window.cvKey=location.hash.slice(5);if(k||/^\\?new=/.test(location.search))history.replaceState(null,'',location.pathname+(k?'':location.hash))}`;
 const head = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-${createHash('sha256').update(FIRST).digest('base64')}'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <script>${FIRST}</script>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">

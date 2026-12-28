@@ -2,7 +2,7 @@ import {
   HAS_DATES, HAS_PLACE, RODO, SIDE, SECTION_TITLES, TYPES, TYPE_UI, assignDeep, clone, equal, hasEntries, initialState, isState, merge,
   newItem, orderedItems, other, repair, uid, value, wrongLang,
 } from './model.js';
-import { KeyError, STATE_KEY, SyncError, connect, history, load, local, save, snapshot, sync } from './store.js';
+import { KeyError, STATE_KEY, SyncError, connect, disconnect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
 import { fromHash, hasCv } from './link.js';
 import { pairText, qr, readPair } from './pair.js';
@@ -932,7 +932,7 @@ function devices(cfg, when) {
   return [h('p', { class: 'note' }, badKey ? `GitHub no longer accepts the key for ${cfg.repo}.` : `Connected to ${cfg.repo}.` + (when('synced') ? ` Last synced ${when('synced')}.` : '')),
     badKey && enter,
     step && h('div', { class: 'pair' }, h('b', {}, 'Point the camera of the other device at this code'), qr(pairText(site(cfg), cfg)), h('small', {}, 'It gives access to your CV. Show it to nobody.'), h('div', { class: 'btns' }, btn('Done', go(0), 'main'))),
-    !step && h('div', { class: 'btns' }, !badKey && btn('Connect another device', go(1)), !badKey && btn('Sync now', async () => { await runSync(true); render(); }), btn('Disconnect here', () => { local.del('sync'); local.del('base'); badKey = false; render(); toast('Disconnected. Your CV is still on this device.'); }))];
+    !step && h('div', { class: 'btns' }, !badKey && btn('Connect another device', go(1)), !badKey && btn('Sync now', async () => { await runSync(true); render(); }), btn('Disconnect here', async () => { await disconnect(); badKey = false; render(); toast('Disconnected. Your CV is still on this device.'); }))];
 }
 function menuScreen() {
   const cfg = local.get('sync');
@@ -988,8 +988,21 @@ function bar() {
   const t = tabs.querySelector('.on'), a = t.getBoundingClientRect(), b = tabs.getBoundingClientRect();
   if (a.left < b.left) tabs.scrollLeft -= b.left - a.left; else if (a.right > b.right) tabs.scrollLeft += a.right - b.right;
 }
+/**
+ * Every browser on a phone, and every app that opens pages in a window of its own, keeps its own data. One without the CV
+ * says so and connects from here, instead of showing an empty sheet. After a scan it offers the way to Safari.
+ */
+let handOver = null; // the address that opens this connection in Safari, for as long as the card stands
+function firstCard() {
+  const box = $('first'), alone = mobile && !hasEntries(S) && !local.get('sync') && !local.get('alone');
+  $('open').hidden = hasEntries(S) || alone; $('desk').classList.toggle('waits', alone); // still measured, only not seen
+  box.hidden = !alone && !handOver;
+  if (alone) box.replaceChildren(h('h2', {}, 'This browser is not connected to your CV'), h('p', {}, 'On the laptop open Menu, press Connect another device, and take a photo of the code.'), btn('Scan code', scan, 'main'), h('div', { class: 'btns' }, btn('Open a file or link', (e) => openPop({ kind: 'open' }, e.currentTarget.getBoundingClientRect())), btn('Start an empty CV', () => { local.set('alone', 1); render(); })));
+  else if (handOver) box.replaceChildren(h('h2', {}, 'Your CV is here'), h('p', {}, 'If there is an ✕ in the top corner, this window may not keep it. Safari does.'), h('a', { class: 'button main', href: handOver }, 'Open in Safari'), h('div', { class: 'btns' }, btn('Stay here', () => { handOver = null; render(); })));
+  else box.replaceChildren();
+}
 function render() {
-  $('open').hidden = hasEntries(S);
+  firstCard();
   bar(); drawOver(); drawSheet(); drawZoom();
   if (ui.pop) openPop(ui.pop);
 }
@@ -1112,10 +1125,11 @@ async function joinByCode(key) {
     await runSync();
     if (failed) throw new SyncError(badKey ? 'GitHub no longer accepts this key.' : 'Connected, but the CV has not arrived yet. It comes when the connection is back.');
   } catch (e) { toast(e instanceof SyncError ? e.message : 'Could not connect. Scan the code again.', null, null, 12000); return; }
-  render();
-  // The code scanner of an iPhone opens a window of its own that keeps nothing in Safari.
+  // A page cannot tell the window of a code scanner, which may keep nothing, from Safari. So the way to Safari is always offered.
   const iphone = /iPhone|iPad/.test(navigator.userAgent) && !installed && !rest;
-  toast('Connected. Your CV is here.', iphone && 'Open in Safari', () => { const a = h('a', { href: `x-safari-${location.origin}${location.pathname}#key=${repo}~${token}~s` }); document.body.append(a); a.click(); a.remove(); }, iphone ? 60e3 : 6000);
+  handOver = iphone ? `x-safari-${location.origin}${location.pathname}#key=${repo}~${token}~s` : null;
+  render();
+  if (iphone) { $('toast').hidden = true; $('stage').scrollTop = 0; } else toast('Connected. Your CV is here.', null, null, 6000);
 }
 const codeIn = () => { const m = location.hash.match(/^#key=(.+)/); if (m) window.history.replaceState(null, '', location.pathname + location.search); return m && m[1]; };
 

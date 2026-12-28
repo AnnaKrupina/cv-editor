@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-55LSiJd6+6uUpWXqAngNxp5b26Jpq4AfLgZBQn6Hp04='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
-<script>if(/^#key=./.test(location.hash)){window.cvKey=location.hash.slice(5);history.replaceState(null,'',location.pathname+location.search)}</script>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-iEnaz9nMUh0armL3SqrfyBZs0+NG+imoSzWnm5l1GXA='; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<script>{const k=/^#key=./.test(location.hash);if(k)window.cvKey=location.hash.slice(5);if(k||/^\?new=/.test(location.search))history.replaceState(null,'',location.pathname+(k?'':location.hash))}</script>
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="CV"><meta name="theme-color" content="#0b3d91">
 <title>CV editor</title>
@@ -30,6 +30,8 @@ header{grid-area:1/1;display:flex;align-items:center;gap:4px;background:#fff;bor
 .ar{width:40px;padding:0!important;flex:none}.ar,#acts .ar{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%231c1c1e' stroke-width='1.700' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4L3 8l4 4M3 8h9a5 5 0 0 1 0 10H8'/%3E%3C/svg%3E") no-repeat center}.ar.redo,#acts .redo{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%231c1c1e' stroke-width='1.700' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 4l4 4-4 4M17 8H8a5 5 0 0 0 0 10h4'/%3E%3C/svg%3E")}#zoom .ar{width:44px;min-height:44px}@media(max-width:899px){#acts .redo:disabled{display:none}}
 #stage{grid-area:2/1;overflow:auto;overscroll-behavior:contain;padding:8px;min-width:0;position:relative}
 #desk{position:relative;margin:0 auto}
+#first{max-width:480px;margin:8px auto 20px;padding:22px 20px;background:#fff;border-radius:14px;display:grid;gap:14px;font-size:17px}#first[hidden]{display:none}#first h2{margin:0;font-size:22px;line-height:1.250}#first p{margin:0;color:var(--mut)}#first .main{min-height:54px;font-size:18px;font-weight:600}a.button{display:flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border-radius:8px;background:var(--soft);color:inherit;text-decoration:none}a.button.main{background:var(--ink);color:#fff}
+#desk.waits{visibility:hidden;position:absolute!important}
 #open{display:block;margin:4px auto 16px;padding-inline:28px}
 .addhere{font:500 11pt/1.300 system-ui,-apple-system,"Segoe UI",sans-serif;color:inherit;min-height:0;padding:5pt 12pt;background:color-mix(in srgb,currentColor 9%,transparent)}.addhere:hover{background:color-mix(in srgb,currentColor 18%,transparent)}#paper:not(.edit) .addhere{font-size:17pt}
 #paper.start:not(.edit) .name:empty::before,#paper.start:not(.edit) .role:empty::before{content:attr(data-ph);opacity:.55}
@@ -122,7 +124,7 @@ header{padding:0 16px;min-height:52px}
 /* paper: only the sheet */
 @page{size:A4;margin:0}
 @media print{html,body,#app,#stage,#desk{display:block!important;position:static!important;height:auto!important;width:auto!important;overflow:visible!important;padding:0!important;margin:0!important;background:#fff}
-header,#zoom,#veil,#over,#pop,#toast,#format,#tools,#long,#open,.limit{display:none!important}#paper{transform:none!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.white{box-shadow:none}#desk:has(.one){height:296.800mm!important;overflow:hidden!important}}
+header,#first,#zoom,#veil,#over,#pop,#toast,#format,#tools,#long,#open,.limit{display:none!important}#paper{transform:none!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}.white{box-shadow:none}#desk:has(.one){height:296.800mm!important;overflow:hidden!important}}
 </style>
 </head>
 <body>
@@ -131,7 +133,7 @@ header,#zoom,#veil,#over,#pop,#toast,#format,#tools,#long,#open,.limit{display:n
 <nav id="versions" aria-label="CV versions"></nav>
 <div id="acts"><span id="status" role="status"></span><button type="button" id="undo" class="ar undo" aria-label="Undo" title="Undo" disabled></button><button type="button" id="redo" class="ar redo" aria-label="Redo" title="Redo" disabled></button><button type="button" id="menu">Menu</button><button type="button" id="pdf" class="main">PDF</button></div>
 </header>
-<main id="stage"><button type="button" id="long" hidden>Too long for one page</button><button type="button" id="open" class="main" hidden>Open my CV</button><div id="desk"><div id="tools" hidden></div></div></main>
+<main id="stage"><section id="first" aria-label="Connection" hidden></section><button type="button" id="long" hidden>Too long for one page</button><button type="button" id="open" class="main" hidden>Open my CV</button><div id="desk"><div id="tools" hidden></div></div></main>
 <section id="zoom" aria-label="Section" hidden></section>
 <div id="veil" hidden></div>
 <section id="over" aria-label="Menu" hidden></section>
@@ -139,6 +141,6 @@ header,#zoom,#veil,#over,#pop,#toast,#format,#tools,#long,#open,.limit{display:n
 <div id="pop" role="dialog" aria-label="Details" hidden></div>
 <div id="format" hidden></div>
 <div id="toast" role="alert" hidden></div>
-<script src="app.js?v=cacce8b90907"></script>
+<script src="app.js?v=db4b37b5f255"></script>
 </body>
 </html>
