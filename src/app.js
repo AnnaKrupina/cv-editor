@@ -78,30 +78,52 @@ function walk(e) {
 }
 /** Text from Word, a PDF or a web page: no bullets of its own, no invisible characters. */
 const tidy = (l) => l.replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/g, '').replace(/^\s*(?:[-–—•·●○■□▪▫◦‣∙*➢✓✔§\uf0a7\uf0b7]\s+|o\t\s*|\d+[.)]\t\s*)/, '').replace(/\s+/g, ' ').trim();
-/** **bold** and *italic* as separate runs. */
-const runs = (text) => text.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/).filter(Boolean).map((p) => (/^\*\*[^*]+\*\*$/.test(p) ? { text: p.slice(2, -2), bold: true } : /^\*[^*]+\*$/.test(p) ? { text: p.slice(1, -1), italics: true } : { text: p }));
-const styled = (line) => runs(line).map((r) => (r.bold ? h('b', {}, r.text) : r.italics ? h('i', {}, r.text) : r.text));
+/** **bold**, *italic* and [words](address) as separate runs. */
+const runs = (text) => text.split(/(\[(?:[^\]]|\](?!\())+\]\((?:https?:|mailto:|tel:)[^\s()]+\))/).filter(Boolean).flatMap((part) => {
+  const m = part.match(/^\[([\s\S]+)\]\(((?:https?:|mailto:|tel:)[^\s()]+)\)$/), link = m ? m[2] : '';
+  return (m ? m[1] : part).split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/).filter(Boolean).map((p) => (/^\*\*[^*]+\*\*$/.test(p) ? { text: p.slice(2, -2), b: true, link } : /^\*[^*]+\*$/.test(p) ? { text: p.slice(1, -1), i: true, link } : { text: p, link }));
+});
+/** The same runs back as text. */
+const writeRuns = (list) => {
+  const same = (x, y) => !x.b === !y.b && !x.i === !y.i && (x.link || '') === (y.link || ''), all = [];
+  for (const r of list) if (r.text) { if (all.length && same(all.at(-1), r)) all.at(-1).text += r.text; else all.push({ ...r }); }
+  const flat = (x) => x.map((r) => (r.b ? mark(r.text, '**') : r.i ? mark(r.text, '*') : r.text)).join('');
+  let out = '';
+  for (let i = 0, j; i < all.length; i = j) {
+    for (j = i + 1; j < all.length && (all[j].link || '') === (all[i].link || '');) j++;
+    const t = flat(all.slice(i, j)), [, a, b, c] = t.match(/^(\s*)([\s\S]*?)(\s*)$/);
+    out += all[i].link && b ? `${a}[${b}](${all[i].link})${c}` : t;
+  }
+  return out;
+};
+/** Put a link on the letters from..to of a line, or take it off with an empty address. */
+const linkLetters = (line, from, to, link) => {
+  let n = 0;
+  return writeRuns(runs(line).flatMap((r) => [...r.text].reduce((a, ch) => { const at = n; n += ch.length; a.push({ ...r, text: ch, link: at >= from && at < to ? link : r.link }); return a; }, [])));
+};
+const styled = (line, live) => runs(line).reduce((a, r) => {
+  const t = r.b ? h('b', {}, r.text) : r.i ? h('i', {}, r.text) : r.text;
+  // In a field a real address keeps what is typed after the link out of it.
+  if (r.link) { if (a.at(-1)?.dataset?.href === r.link) a.at(-1).append(t); else a.push(h('a', { class: 'lnk', 'data-href': r.link, href: live ? r.link : undefined }, t)); } else a.push(t);
+  return a;
+}, []);
 const mark = (t, m) => { const [, a, b, c] = t.match(/^(\s*)([\s\S]*?)(\s*)$/); return b ? a + m + b + m + c : t; };
 
 /** Polish typography: a one-letter word never stays alone at the end of a line. */
 const tie = (s) => s.replace(/(^|[\s\u00a0(])([aiouwzAIOUWZ]) (?=\S)/g, '$1$2\u00a0').replace(/(\d) (?=\d{3}(?!\d))/g, '$1\u00a0');
 const untie = (s) => s.replace(/\u00a0/g, ' ');
 
-/** Read an edited line back to text with **bold** and *italic*. */
+/** Read an edited line back to text with its bold, italic and links. */
 function readLine(node) {
   const out = [];
-  const walk = (n, b, i) => {
-    if (n.nodeType === 3) {
-      const text = n.data.replace(/\u00a0/g, ' ').replace(/\n/g, ' '), last = out[out.length - 1];
-      if (last && last.b === b && last.i === i) last.t += text; else if (text) out.push({ t: text, b, i });
-      return;
-    }
+  const walk = (n, b, i, link) => {
+    if (n.nodeType === 3) { out.push({ text: n.data.replace(/\u00a0/g, ' ').replace(/\n/g, ' '), b, i, link }); return; }
     if (n.nodeType !== 1) return;
     const w = n.style?.fontWeight, bold = /^(B|STRONG)$/.test(n.tagName) || w === 'bold' || +w >= 600;
-    n.childNodes.forEach((c) => walk(c, b || (bold && w !== 'normal'), i || /^(I|EM)$/.test(n.tagName) || n.style?.fontStyle === 'italic'));
+    n.childNodes.forEach((c) => walk(c, b || (bold && w !== 'normal'), i || /^(I|EM)$/.test(n.tagName) || n.style?.fontStyle === 'italic', n.dataset?.href || link));
   };
-  walk(node, false, false);
-  return out.map((r) => (r.b ? mark(r.t, '**') : r.i ? mark(r.t, '*') : r.t)).join('');
+  walk(node, false, false, '');
+  return writeRuns(out);
 }
 const caretEnd = (n) => { const s = getSelection(), r = document.createRange(); r.selectNodeContents(n); r.collapse(false); s.removeAllRanges(); s.addRange(r); };
 
@@ -114,7 +136,7 @@ function plainText(get, set, ph, cls = '', o = {}) {
   el.reload = () => { if (untie(el.textContent) !== untie(shown())) el.textContent = shown(); };
   el.addEventListener('blur', () => { if (el.textContent !== shown()) { el.textContent = shown(); fitSheet(); } });
   el.addEventListener('beforeinput', (e) => { if (/^insert(Paragraph|LineBreak)$/.test(e.inputType)) { e.preventDefault(); const sec = el.classList.contains('h') && el.closest('.sec').dataset.sec; if (sec && types().includes(sec)) { const id = shownIn(sec)[0]; if (id) { select({ kind: 'item', id }); writeIn({ kind: 'item', id }); } else addItem(sec); return; } const all = [...el.closest('#paper, #zoom, #pop')?.querySelectorAll('.ed') || []].filter((x) => x.offsetParent); (all[all.indexOf(el) + 1] || el).focus(); } });
-  el.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, tidy(e.clipboardData.getData('text/plain').replace(/\s*\n\s*/g, ' '))); });
+  el.addEventListener('paste', (e) => { e.preventDefault(); const link = o.entry && !getSelection().isCollapsed && address(e.clipboardData.getData('text/plain')); if (link) { seal(); S.items[o.entry].link = link; touch(); drawAll(); return; } document.execCommand('insertText', false, tidy(e.clipboardData.getData('text/plain').replace(/\s*\n\s*/g, ' '))); });
   el.addEventListener('input', () => { const t = el.textContent.replace(/\u00a0/g, ' ').replace(/\n/g, ''); if (!t) el.textContent = ''; set(t); touch(); });
   return el;
 }
@@ -122,7 +144,7 @@ function plainText(get, set, ph, cls = '', o = {}) {
 /** Several lines, each its own bullet. Enter starts the next one. */
 function richText(get, set, ph, cls = '', o = {}) {
   const el = h('ul', { class: 'ed rich ' + cls, contentEditable: 'true', 'data-ph': ph, role: 'textbox', 'aria-multiline': 'true', 'aria-label': ph, lang: o.lang, spellcheck: true });
-  const fill = () => { el.replaceChildren(...(get() || '').split('\n').map((l) => { const x = h('li', {}, styled(tie(l.replace(/^\s*[-–•]\s+/, '')))); if (!x.firstChild) x.append(h('br')); return x; })); blank(); };
+  const fill = () => { el.replaceChildren(...(get() || '').split('\n').map((l) => { const x = h('li', {}, styled(tie(l.replace(/^\s*[-–•]\s+/, '')), true)); if (!x.firstChild) x.append(h('br')); return x; })); blank(); };
   const blank = () => el.classList.toggle('blank', !el.textContent);
   const read = () => [...el.children].map(readLine).join('\n').replace(/\s+$/, '');
   const split = () => {
@@ -142,15 +164,18 @@ function richText(get, set, ph, cls = '', o = {}) {
   const changed = () => {
     if (!el.children.length || [...el.childNodes].some((n) => n.nodeName !== 'LI')) {
       const lines = [...el.childNodes].map(readLine);
-      el.replaceChildren(...(lines.length ? lines : ['']).map((l) => { const x = h('li', {}, styled(l)); if (!x.firstChild) x.append(h('br')); return x; }));
+      el.replaceChildren(...(lines.length ? lines : ['']).map((l) => { const x = h('li', {}, styled(l, true)); if (!x.firstChild) x.append(h('br')); return x; }));
       caretEnd(el.lastChild);
     }
     blank(); set(read()); touch();
   };
   el.reload = () => { if (read() !== (get() || '').trim()) fill(); };
   el.addEventListener('beforeinput', (e) => { if (/^insert(Paragraph|LineBreak)$/.test(e.inputType)) { e.preventDefault(); split(); changed(); } });
+  el.text = [get, set]; el.fill = fill;
   el.addEventListener('paste', (e) => {
     e.preventDefault();
+    const words = !getSelection().isCollapsed && wordsAt(), link = words && address(e.clipboardData.getData('text/plain'));
+    if (link) { seal(); setWords(words, link); el.focus(); pick(words); return; }
     e.clipboardData.getData('text/plain').split(/\r\n|[\r\n\v\u2028]/).map(tidy).filter(Boolean).forEach((l, i) => { if (i) split(); document.execCommand('insertText', false, l); });
     changed();
   });
@@ -161,7 +186,66 @@ function richText(get, set, ph, cls = '', o = {}) {
 }
 const keepFocus = (e) => e.preventDefault();
 const arrow = (name, f) => { const b = h('button', { type: 'button', class: 'ar ' + name, 'aria-label': name === 'undo' ? 'Undo' : 'Redo', disabled: !(name === 'undo' ? undos : redos).length, onclick: f, onpointerdown: keepFocus, onmousedown: keepFocus }); return b; };
-const styleBtns = () => h('span', { class: 'fmt' }, [['bold', h('b', {}, 'B'), 'Bold'], ['italic', h('i', {}, 'I'), 'Italic']].map(([cmd, t, n]) => btn(t, () => { if (document.activeElement?.classList.contains('rich')) document.execCommand(cmd); else toast('Select some text first.'); }, '', { onpointerdown: keepFocus, onmousedown: keepFocus, 'aria-label': n, title: n })));
+const styleBtns = () => h('span', { class: 'fmt' }, [['bold', h('b', {}, 'B'), 'Bold'], ['italic', h('i', {}, 'I'), 'Italic']].map(([cmd, t, n]) => btn(t, () => { if (document.activeElement?.classList.contains('rich')) document.execCommand(cmd); else toast('Select some text first.'); }, '', { onpointerdown: keepFocus, onmousedown: keepFocus, 'aria-label': n, title: n })), btn('Link', openLinkCard, 'txt', { onpointerdown: keepFocus, onmousedown: keepFocus, title: 'Link (Ctrl+K)' }));
+
+/* ---------- links ---------- */
+/** The address in a text that is nothing but one, as it is stored; otherwise nothing. */
+const address = (t) => {
+  t = t.trim();
+  if (/^[^\s@/:]+@[^\s@/]+\.[^\s@/.]{2,}$/.test(t)) return 'mailto:' + t;
+  return /^(mailto:|tel:)\S+$/i.test(t) || /^(https?:\/\/)?([\p{L}\d-]+\.)+\p{L}{2,}([/?#:]\S*)?$/iu.test(t) ? url(t).replace(/\(/g, '%28').replace(/\)/g, '%29') : '';
+};
+/** The chosen words in a text, or the link the cursor stands in: { el, from: [line, letter], to, link }. */
+function wordsAt() {
+  const s = getSelection(), el = s.rangeCount && (s.anchorNode?.nodeType === 1 ? s.anchorNode : s.anchorNode?.parentElement)?.closest('.ed.rich');
+  if (!el || !el.contains(s.focusNode)) return null;
+  const r = s.getRangeAt(0), on = (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).closest('.lnk');
+  const spot = (node, at) => {
+    const li = [...el.children].findIndex((x) => x.contains(node)), b = document.createRange();
+    if (li < 0) return node === el ? (at < el.children.length ? [at, 0] : [el.children.length - 1, el.lastChild.textContent.length]) : null;
+    b.selectNodeContents(el.children[li]); b.setEnd(node, at);
+    return [li, b.toString().length];
+  };
+  if (s.isCollapsed && !on) return null;
+  if (s.isCollapsed) r.selectNodeContents(on);
+  const from = spot(r.startContainer, r.startOffset), to = spot(r.endContainer, r.endOffset);
+  if (s.isCollapsed) { s.collapse(on, 1); }
+  return from && to && r.toString().trim() ? { el, from, to, words: r.toString().replace(/\s+/g, ' ').trim(), link: on?.dataset.href || '' } : null;
+}
+function setWords(w, link) {
+  const [get, set] = w.el.text, lines = get().split('\n');
+  for (let i = w.from[0]; i <= w.to[0]; i++) if (lines[i] !== undefined) lines[i] = linkLetters(lines[i], i === w.from[0] ? w.from[1] : 0, i === w.to[0] ? w.to[1] : Infinity, link);
+  w.link = link;
+  set(lines.join('\n')); touch(); w.el.fill(); fitSheet();
+}
+/** Choose those words again. */
+function pick(w) {
+  const at = ([li, n]) => { const t = document.createTreeWalker(w.el.children[li], NodeFilter.SHOW_TEXT); let x = t.nextNode(), last = x; while (x && n > x.length) { n -= x.length; last = x; x = t.nextNode(); } return [x || last, x ? n : last.length]; };
+  getSelection().setBaseAndExtent(...at(w.from), ...at(w.to));
+}
+const LINKED = (id) => !['languages', 'skills'].includes(S.items[id]?.type);
+/** Link the chosen words; with none chosen, the entry the cursor or the pointer is in. */
+function openLinkCard(id) {
+  const w = wordsAt(), unit = document.activeElement?.closest?.('[data-drag]')?.dataset.drag, entry = typeof id === 'string' ? id : S.items[unit] ? unit : null;
+  const own = w && (typeof id !== 'string' || w.el.closest('[data-drag]')?.dataset.drag === id);
+  if (!own && !(entry && LINKED(entry))) { toast('Select some words first.'); return; }
+  const at = own ? getSelection().getRangeAt(0).getBoundingClientRect() : document.querySelector(`#paper [data-sel="item-${entry}"]`)?.getBoundingClientRect();
+  openPop({ kind: 'link', words: own ? w : null, id: own ? null : entry }, at?.width || at?.height ? at : w?.el.getBoundingClientRect());
+  if (!(own ? w.link : S.items[entry].link)) $('pop').querySelector('input')?.focus();
+}
+function linkCard({ words: w, id }) {
+  const get = () => (w ? w.link : S.items[id]?.link || ''), bad = h('p', { class: 'note bad', hidden: true }, 'This address is not complete.');
+  const put = (x) => { if (w) setWords(w, x); else { S.items[id].link = x; touch(); drawSheet(); if (ui.zoom) drawZoom(); } show(); };
+  const input = h('input', { type: 'text', class: 'linkin', inputMode: 'url', autocapitalize: 'off', autocomplete: 'off', spellcheck: false, 'aria-label': 'Address', placeholder: 'https://', value: get() });
+  const open = h('a', { class: 'button', target: '_blank', rel: 'noopener noreferrer' }, 'Open'), off = btn('Remove link', () => { put(''); closePop(); });
+  const show = () => { const x = get(); open.hidden = off.hidden = !x; if (x) open.href = url(x); };
+  input.addEventListener('input', () => { const x = address(input.value); bad.hidden = true; if (x && x !== get()) put(x); });
+  input.addEventListener('blur', () => { bad.hidden = !input.value.trim() || !!address(input.value); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (address(input.value) || !input.value.trim()) closePop(); else bad.hidden = false; } });
+  show();
+  return [h('p', { class: 'note' }, w ? `“${w.words.length > 70 ? w.words.slice(0, 70) + '…' : w.words}”` : itemName(id)), input, bad, h('div', { class: 'btns' }, open, off)];
+}
+const drawAll = () => { drawSheet(); if (ui.zoom) drawZoom(); };
 
 /** Text of an item as this version shows it. Editing writes this version's language, or its own text if it has one. */
 function bind(id, f) {
@@ -373,6 +457,12 @@ function dates(item, lang) {
 }
 const clause = (v) => tie(v.rodoText.replace(/ (przez|by) \{firma\}/g, '').replaceAll('{firma}', '').trim());
 const url = (s) => (/^[a-z]+:/i.test(s.trim()) ? s.trim() : 'https://' + s.trim());
+/** An address as it is printed: whole when short, otherwise the site and the last part of the path, with the cut shown. */
+const shortUrl = (s, room) => {
+  const b = bare(s).replace(/^(mailto|tel):/, ''), parts = b.replace(/[?#].*$/, '').split('/'), last = parts.at(-1);
+  if (b.length <= room) return b;
+  return parts[0] + '/…' + (parts.length > 2 && last && parts[0].length + last.length <= room + 9 ? '/' + last : '');
+};
 const bare = (s) => s.trim().replace(/^https?:\/\/(www\.)?/, '').replace(/([^-])\/$/, '$1'); // an address ending in a hyphen keeps its slash, or the next line is read as its continuation
 const phone = (s) => { const d = s.replace(/[^\d+]/g, ''), m = d.match(/^(?:\+?48)?(\d{3})(\d{3})(\d{3})$/); return m ? (d.length > 9 ? '+48 ' : '') + m.slice(1).join(' ') : s.trim(); };
 const nb = (s) => s.replace(/ /g, '\u00a0');
@@ -380,7 +470,7 @@ const kindOf = (sec) => (sec.startsWith('own-') ? 'other' : sec); // a section o
 const types = () => [...TYPES, ...new Set([...ver().sections, ...Object.values(S.items).map((i) => i.type)].filter((t) => t.startsWith('own-')))];
 const ownTitle = (sec) => Object.values(S.versions).map((v) => (v.titles[sec] || '').trim()).find(Boolean) || (ver().lang === 'pl' ? 'Nowa sekcja' : 'New section');
 const secTitle = (sec) => (ver().titles[sec] || '').trim() || SECTION_TITLES[ver().lang][sec] || ownTitle(sec);
-const plain = (s) => s.replace(/\*+/g, '').trim();
+const plain = (s) => runs(s).map((r) => r.text).join('').replace(/\*+/g, '').trim();
 const itemName = (id) => plain(value(S.items[id], id, ver(), 'title')) || plain(value(S.items[id], id, ver(), 'text').split('\n')[0]) || 'New entry';
 const shownIn = (sec) => orderedItems(S, ver(), sec).filter((id) => ver().show[id]);
 const isOn = (sec) => !ver().off[sec] && shownIn(sec).length > 0;
@@ -426,12 +516,18 @@ function section(sec, edit) {
   const R = (get, set, ph, cls = '') => (edit ? richText(get, set, ph, cls, { lang: L }) : h('ul', { class: 'rich ' + cls }, get().split('\n').map((l) => l.replace(/^\s*[-–•]\s+/, '')).filter((l) => l.trim()).map((l) => h('li', {}, styled(tie(l))))));
   const unit = (sel, cls, kind, ...kids) => h('div', { class: `unit ${cls}${edit && same(ui.sel, sel) ? ' sel' : ''}`, 'data-sel': key(sel), 'data-unit': kind, 'data-drag': kind === 'entry' ? sel.id : undefined, onfocusin: () => edit && select(sel) }, kids);
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
-  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt'), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
-  const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { href: S.items[id].link.trim() && url(S.items[id].link) });
+  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
+  const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id, href: S.items[id].link.trim() && url(S.items[id].link) });
+  const web = (id) => { // the address of an entry is printed, so that a link is seen without pointing at it, and on paper
+    if (!LINKED(id)) return null;
+    const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
+    return u ? h('div', { class: 'web', 'data-href': url(u), onclick: open }, shortUrl(u, side ? 26 : 32)) : edit && !wide.matches && h('button', { type: 'button', class: 'weblink', 'data-ui': true, onclick: open }, 'Add link');
+  };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
-  // What it was comes first, then when and where, then what was done.
+  // What it was and when, then where and its address, then what was done.
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
-    : (id) => [name(id), h('div', { class: 'meta' }, when(id), org(id)), text(id, side ? '' : 'dots')];
+    : (id) => (side ? [name(id), h('div', { class: 'meta' }, org(id), when(id)), web(id), text(id, '')]
+      : [h('div', { class: 'top' }, name(id), when(id)), h('div', { class: 'meta' }, org(id), web(id)), text(id, 'dots')]);
   let body;
   if (sec === 'contact') {
     const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { remember('', 'city'); ver().city = x; }, 'City']];
@@ -664,7 +760,7 @@ function showTools(u) {
   hideTools();
   const [kind, id] = u.dataset.sel.split(/-(.*)/s), sec = u.closest('.sec')?.dataset.sec, box = $('tools');
   const at = (e) => e.currentTarget.getBoundingClientRect();
-  const kids = kind === 'item' ? [dragger(u), btn('Hide', () => hideItem(id)), btn('More', (e) => openPop({ kind: 'item', id }, at(e)))]
+  const kids = kind === 'item' ? [dragger(u), btn('Hide', () => hideItem(id)), LINKED(id) && btn('Link', () => openLinkCard(id), '', { onpointerdown: keepFocus, onmousedown: keepFocus }), btn('More', (e) => openPop({ kind: 'item', id }, at(e)))].filter(Boolean)
     : sec === 'contact' ? [btn('Add link', addLink)]
       : kind === 'summary' ? [btn('Hide', () => hideSection('summary'))]
         : kind === 'section' ? [dragger(u.closest('.sec')), btn('Add', (e) => addTo(sec, at(e))), btn('Hide', () => hideSection(sec))] : null;
@@ -741,13 +837,13 @@ function details(sel) {
     return [
       !wide.matches && h('div', { class: 'btns three' }, btn('Hide', () => hideItem(id)), btn('Move up', () => step(-1), '', { disabled: i < 1 }), btn('Move down', () => step(1), '', { disabled: i > ids.length - 2 })),
       wrongLang(it, id, v) && h('p', { class: 'note' }, `This is the ${LANG[other(v.lang)]} text. What you type becomes the ${LANG[v.lang]} one.`),
-      HAS_DATES.has(kindOf(it.type)) && field('Link', () => S.items[id]?.link, (x) => { S.items[id].link = x; }, { plain: true, inputMode: 'url' }),
       HAS_PLACE.has(kindOf(it.type)) && field('City', ...bind(id, 'place'), { lang: v.lang }),
       late.length > 0 && btn(`Change in ${places(late)} too`, () => { closePop(); carry(mine); }),
       btn('Delete from all versions', () => { removeItem(id); ui.sel = null; closePop(); touch(); render(); removed('Deleted from all versions.'); }, 'danger'),
     ];
   }
   if (sel.kind === 'open') return openCard();
+  if (sel.kind === 'link') return linkCard(sel);
   if (sel.kind === 'versions') return versionList();
   if (sel.kind === 'version') return versionTools(sel.id);
   if (sel.kind === 'new') return [nameField(S.versions[sel.id])];
@@ -761,11 +857,11 @@ const nodes = (x) => [x].flat(9).filter((n) => n instanceof Node);
 /** Laptop: a small panel next to where it was opened. */
 function openPop(sel, at) {
   hideTools();
-  if (/^(version|new)$/.test(sel.kind) && !S.versions[sel.id]) { closePop(); return; } // taken back with Undo
+  if ((/^(version|new)$/.test(sel.kind) && !S.versions[sel.id]) || (sel.kind === 'link' && (sel.words ? !sel.words.el.isConnected : !S.items[sel.id]))) { closePop(); return; } // taken back with Undo
   ui.pop = sel;
   const p = $('pop'), y = p.scrollTop;
   p.hidden = false;
-  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, { photo: 'Photo', colours: 'Colours', versions: 'CV versions', version: 'CV version', new: 'New CV', open: 'Open a CV', rodo: 'Consent' }[sel.kind] || (sel.kind === 'item' ? itemName(sel.id) : secTitle(sel.sec))), btn('Done', () => closePop())), ...nodes(details(sel)));
+  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, { photo: 'Photo', colours: 'Colours', versions: 'CV versions', version: 'CV version', new: 'New CV', open: 'Open a CV', link: 'Link', rodo: 'Consent' }[sel.kind] || (sel.kind === 'item' ? itemName(sel.id) : secTitle(sel.sec))), btn('Done', () => closePop())), ...nodes(details(sel)));
   p.scrollTop = y;
   p.classList.toggle('clear', sel.kind === 'colours'); // the sheet stays in view while its colours change
   if (at) { p.dataset.x = at.left; p.dataset.y = at.bottom; }
@@ -1184,9 +1280,9 @@ async function start() {
     if (e.key === 'Escape') { if (ui.pop) closePop(); else if (ui.over) { ui.over = null; render(); } else if (ui.zoom) closeZoom(); else if (ui.sel) { document.activeElement?.blur?.(); select(null); } }
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       // The letter, or its place on a keyboard that types another alphabet.
-      const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : { KeyZ: 'z', KeyY: 'y', KeyP: 'p' }[e.code];
+      const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : { KeyZ: 'z', KeyY: 'y', KeyP: 'p', KeyK: 'k' }[e.code];
       if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName) && k !== 'p') return;
-      if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } else if (k === 'y') { e.preventDefault(); redo(); } else if (k === 'p') { e.preventDefault(); printCv(); }
+      if (k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } else if (k === 'y') { e.preventDefault(); redo(); } else if (k === 'p') { e.preventDefault(); printCv(); } else if (k === 'k') { e.preventDefault(); openLinkCard(); }
     }
     if (/^Arrow(Up|Down)$/.test(e.key) && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) walk(e);
   });
@@ -1207,7 +1303,13 @@ async function start() {
   $('stage').addEventListener('click', (e) => { if (!wide.matches) tapped(e); else if (ui.sel && !e.target.closest('.unit,#tools')) select(null); });
   document.addEventListener('pointermove', track);
   document.addEventListener('pointerdown', (e) => { if (wide.matches && e.pointerType === 'touch') { const u = e.target.closest?.('#paper [data-sel]:not(.clause)'); if (u) setTimeout(() => showTools(u), 60); } });
-  document.addEventListener('beforeinput', () => hideTools());
+  document.addEventListener('beforeinput', (e) => { hideTools(); if (ui.pop?.kind === 'link' && !$('pop').contains(e.target)) closePop(); });
+  document.addEventListener('click', (e) => { // a link in a text shows where it leads
+    const a = e.target.closest?.('.lnk');
+    if (!a) return;
+    e.preventDefault();
+    if (wide.matches && a.closest('#paper.edit') && getSelection().isCollapsed) { const w = wordsAt(); if (w) openPop({ kind: 'link', words: w }, a.getBoundingClientRect()); }
+  });
   document.addEventListener('pointerdown', (e) => { if (ui.pop && !$('pop').contains(e.target)) closePop(); }, true);
   if (window.visualViewport) { fit(); visualViewport.addEventListener('resize', fit); visualViewport.addEventListener('scroll', fit); }
   // The same editor open in a second tab: take over what that tab saved.
