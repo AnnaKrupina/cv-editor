@@ -42,7 +42,7 @@ export function layout(paper, onePage) {
       return false;
     };
     if (onePage) {
-      if (settle(() => end() <= limit)) continue;
+      if (settle(() => end() <= limit + 0.5)) continue;
       const left = units.filter((u) => bottom(u) > limit + 0.5);
       left.forEach((u) => u.classList.add('over'));
       over.push(...left);

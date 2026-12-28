@@ -44,6 +44,7 @@ export function initialState() {
     v: 1,
     profile: { name: '', email: '', phone: '', city: '', links: '' },
     photo: null,
+    colours: {}, // { side, accent }, only what differs from the built-in look
     items: {},
     versions: {
       pl: newVersion('Poland PL', 'pl'),
@@ -134,6 +135,7 @@ export function repair(s) {
     delete v.joined; // one list of jobs and projects, tried and dropped
     v.onePage ??= !!v.rodo; // CVs for the Polish market are always exactly one page
   }
+  s.colours ??= {};
   s.versionOrder = s.versionOrder.filter((id) => s.versions[id]);
   for (const id of Object.keys(s.versions)) if (!s.versionOrder.includes(id)) s.versionOrder.push(id);
   if (!s.versionOrder.length) { s.versions.pl = newVersion('Poland PL', 'pl'); s.versionOrder = ['pl']; }

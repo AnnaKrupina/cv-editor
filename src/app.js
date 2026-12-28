@@ -5,6 +5,7 @@ import {
 import { STATE_KEY, SyncError, connect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
 import { layout } from './sheet.js';
+import { COLOURS, COLOUR_NAMES, palette } from './colours.js';
 
 let S;
 // sel: the part being typed in. zoom: the section that fills a phone screen. over: 'menu' or 'long' on top. pop: small panel (laptop).
@@ -344,6 +345,8 @@ function names(edit) {
 const sideSecs = () => ['contact', ...ver().sections.filter((s) => SIDE.has(s) && isOn(s))];
 const mainSecs = () => [...(!ver().off.summary && (ver().summary.trim() || wide.matches) ? ['summary'] : []), ...ver().sections.filter((s) => s !== 'summary' && !SIDE.has(s) && isOn(s))];
 
+const paint = (e) => { for (const [k, v] of Object.entries(palette(S.colours))) e.style.setProperty(k, v); };
+
 /** Build the page from the data. On a laptop it is typed on directly; on a phone every part opens large. */
 function drawSheet() {
   const v = ver(), edit = wide.matches, old = $('paper');
@@ -357,6 +360,7 @@ function drawSheet() {
     h('div', { class: 'main' }, names(edit), mainSecs().map((s) => section(s, edit))),
     foot && h('div', { class: 'clause', 'data-sel': 'rodo-', onclick: (e) => { if (edit) { e.stopPropagation(); openPop({ kind: 'rodo' }, e.currentTarget.getBoundingClientRect()); } } }, foot));
   $('addphoto').hidden = !edit || !v.photo || !!S.photo;
+  paint(paper);
   if (old) old.replaceWith(paper); else $('desk').prepend(paper);
   fitSheet();
 }
@@ -589,6 +593,7 @@ function details(sel) {
       btn('Delete from all versions', () => { removeItem(id); ui.sel = null; closePop(); touch(); render(); removed('Deleted from all versions.'); }, 'danger'),
     ];
   }
+  if (sel.kind === 'colours') return colourCard();
   if (sel.kind === 'photo') return [photoCard(), btn('Hide photo in this version', () => { v.photo = false; ui.zoom = null; closePop(); touch(); render(); })];
   if (sel.kind === 'add') return [btn('New entry', () => addItem(sel.sec), 'main'), h('div', { class: 'list' }, hiddenIn(sel.sec).map((id) => h('div', { class: 'item' }, h('span', { class: 'grow' }, itemName(id)), btn('Show', () => showItem(id)))))];
   return [field('Text', () => ver().rodoText, (x) => { ver().rodoText = x; }, { rows: 6, lang: v.lang }), btn('Hide in this version', () => { v.rodo = false; ui.zoom = null; closePop(); touch(); render(); })];
@@ -601,14 +606,37 @@ function openPop(sel, at) {
   ui.pop = sel;
   const p = $('pop'), y = p.scrollTop;
   p.hidden = false;
-  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, sel.kind === 'item' ? itemName(sel.id) : sel.kind === 'photo' ? 'Photo' : sel.kind === 'add' ? secTitle(sel.sec) : 'Consent'), btn('Done', () => closePop())), ...nodes(details(sel)));
+  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, sel.kind === 'item' ? itemName(sel.id) : sel.kind === 'photo' ? 'Photo' : sel.kind === 'colours' ? 'Colours' : sel.kind === 'add' ? secTitle(sel.sec) : 'Consent'), btn('Done', () => closePop())), ...nodes(details(sel)));
   p.scrollTop = y;
+  p.classList.toggle('clear', sel.kind === 'colours'); // the sheet stays in view while its colours change
   if (at) { p.dataset.x = at.left; p.dataset.y = at.bottom; }
   p.style.left = p.style.top = '';
   if (!wide.matches) { document.activeElement?.blur?.(); return; }
   const b = p.getBoundingClientRect();
   p.style.left = Math.max(12, Math.min(+p.dataset.x, innerWidth - b.width - 12)) + 'px';
   p.style.top = Math.max(64, Math.min(+p.dataset.y + 6, innerHeight - b.height - 12)) + 'px';
+}
+/** The side column and the accent, the same in every version. Text colours follow by themselves. */
+function colourCard() {
+  const row = (label, k) => {
+    const now = () => S.colours[k] || COLOURS[k][0], box = h('div', { class: 'swatches', role: 'group', 'aria-label': label });
+    const any = h('input', { type: 'color', 'aria-label': label + ', any colour' }), own = h('label', { class: 'swatch any', title: 'Any colour' }, any);
+    const show = () => {
+      any.value = now(); own.style.setProperty('--now', now());
+      own.classList.toggle('on', !COLOURS[k].includes(now()));
+      [...box.children].slice(0, -1).forEach((b, i) => { const on = COLOURS[k][i] === now(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+      reset.disabled = !S.colours.side && !S.colours.accent;
+    };
+    const set = (c) => { if (c === COLOURS[k][0]) delete S.colours[k]; else S.colours[k] = c; show(); touch(); };
+    any.addEventListener('input', () => set(any.value.toLowerCase()));
+    box.append(...COLOURS[k].map((c, i) => { const b = btn('', () => set(c), 'swatch', { 'aria-label': COLOUR_NAMES[k][i], title: COLOUR_NAMES[k][i] }); b.style.background = c; return b; }), own);
+    rows.push(show);
+    return h('div', {}, h('div', { class: 'lab' }, label), box);
+  };
+  const rows = [], reset = btn('Reset', () => { S.colours = {}; rows.forEach((f) => f()); touch(); });
+  const card = [row('Side column', 'side'), row('Accent', 'accent'), h('div', { class: 'btns' }, reset)];
+  rows.forEach((f) => f());
+  return card;
 }
 function closePop() { ui.pop = null; const p = $('pop'); p.hidden = true; p.replaceChildren(); }
 
@@ -620,7 +648,7 @@ function drawZoom() {
   box.hidden = !sec || wide.matches;
   if (box.hidden) { box.replaceChildren(); return; }
   const done = btn('Done', closeZoom, 'main done'), list = TYPES.includes(sec);
-  box.className = 'cv edit big';
+  box.className = 'cv edit big'; paint(box);
   let body;
   if (sec === 'head') body = h('div', {}, names(true), ver().photo ? photoCard() : '');
   else if (sec === 'rodo') body = h('div', { class: 'plain' }, h('h2', {}, 'Consent'), nodes(details({ kind: sec })));
@@ -711,6 +739,7 @@ function menuScreen() {
   return [
     part('Sections', h('div', { class: 'btns' }, v.off.summary && btn('Show ' + SECTION_TITLES[v.lang].summary, () => { ui.over = null; showSection('summary'); }), !v.photo && btn('Show photo', () => { v.photo = true; ui.over = null; touch(); render(); }), !v.rodo && btn('Show consent', () => { v.rodo = true; ui.over = null; touch(); render(); }),
       gone.map((t) => btn((v.off[t] ? 'Show ' : 'Add ') + secTitle(t), () => { ui.over = null; if (v.off[t] && shownIn(t).length) showSection(t); else if (hiddenIn(t).length) { hiddenIn(t).forEach((id) => { v.show[id] = true; }); showSection(t); } else { addItem(t); } })))),
+    part('Colours', h('div', { class: 'btns' }, btn('Change colours', () => { ui.over = null; render(); openPop({ kind: 'colours' }, { left: innerWidth, bottom: 60 }); $('stage').scrollTop = 0; }))),
     part('This version', versionTools()),
     part('Other devices', cfg ? [h('p', { class: 'note' }, `Connected to ${cfg.repo}.` + (when('synced') ? ` Last synced ${when('synced')}.` : '')),
       h('div', { class: 'btns' }, btn('Sync now', async () => { await runSync(true); render(); }), btn('Disconnect here', () => { local.del('sync'); local.del('base'); render(); toast('Disconnected. Your CV is still on this device.'); }))]
