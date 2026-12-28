@@ -77,10 +77,10 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   doc.setTitle(title); doc.setAuthor(author); doc.setLanguage(lang); doc.setCreator('CV editor');
   const all = lines(sheet).map((l) => [rank(l.box), l]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), base = sheet.getBoundingClientRect(), z = base.width / A4.w;
   const X = (x) => ((x - base.left) / z) * PT;
-  // A language and its level, or a date and a link, stand apart but are one line: spaces between them keep readers of the text from splitting it.
+  // A language and its level stand apart but are one line: spaces between them keep readers of the text from splitting it.
   const apart = [...all];
   for (let i = all.length - 1; i > 0; i--) {
-    const l = all[i], prev = all[i - 1], entry = l.box.closest('.languages .entry, .whenline');
+    const l = all[i], prev = all[i - 1], entry = l.box.closest('.languages .entry');
     if (!entry || !entry.contains(prev.box) || l.box === prev.box || Math.abs(prev.top - l.top) > 2) continue;
     const r = document.createRange(), step = parseFloat(getComputedStyle(l.box).fontSize) * z * 0.27;
     r.selectNodeContents(prev.box);
