@@ -4,6 +4,7 @@ import {
 } from './model.js';
 import { KeyError, STATE_KEY, SyncError, connect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
+import { fromHash, hasCv } from './link.js';
 import { pairText, qr, readPair } from './pair.js';
 import { layout } from './sheet.js';
 import { COLOURS, COLOUR_NAMES, palette } from './colours.js';
@@ -892,6 +893,35 @@ function formatBar() {
   f.style.left = Math.max(8, r.left + r.width / 2 - f.offsetWidth / 2) + 'px'; f.style.top = Math.max(64, r.top - f.offsetHeight - 8) + 'px';
 }
 
+const isEmpty = (s) => !s || (!Object.keys(s.items).length && !s.photo && !Object.values(s.profile).some((x) => String(x).trim()) && !Object.values(s.versions).some((v) => (v.summary || v.headline || '').trim()));
+/**
+ * A link that carries a CV fills an empty editor. A CV with edits, or one that is synced, is never replaced:
+ * the linked one goes to History. Opening the same link again changes nothing. Returns what to tell, if anything.
+ */
+let linked = null; // a CV that came by a link and was only put in History
+const tellLink = (t) => t && toast(t, linked && 'Open it', async () => { await replaceState(linked, 'Before the CV from the link'); linked = null; }, 15000);
+async function openLink() {
+  linked = null;
+  const hash = location.hash;
+  if (!hasCv(hash)) return null;
+  const clean = () => window.history.replaceState(null, '', location.pathname + location.search); // personal data does not stay in the address bar
+  let cv;
+  try { cv = fromHash(hash); if (!isState(cv)) throw 0; repair(cv); } catch { clean(); return 'The link is incomplete. Copy the whole link and open it again.'; }
+  const synced = !!local.get('sync'), origin = local.get('origin'), untouched = isEmpty(S) || (!!origin && equal(S, repair(origin)));
+  if (!synced && untouched) {
+    if (!isEmpty(S)) await snapshot(S, 'Before the CV from the link');
+    S = cv;
+    if (!await save(cv)) return 'This browser does not keep data, so edits will be gone when you close it.'; // the address keeps the CV
+    local.set('origin', cv); local.set('linked', cv);
+    clean(); return null;
+  }
+  const known = equal(local.get('linked'), cv) || (!!origin && equal(repair(origin), cv));
+  if (!known) { await snapshot(cv, 'CV from the link'); local.set('linked', cv); }
+  clean();
+  if (!known) linked = cv;
+  return known ? null : 'Your CV here was kept. The one from the link is in History.';
+}
+
 async function start() {
   await loadFonts();
   S = await load();
@@ -909,12 +939,22 @@ async function start() {
     if (empty) { S = repair(seed); await save(S); local.set('origin', S); /* where edits on every device with this file began */ } else if (!local.get('seeded')) await snapshot(repair(seed), 'Prepared CV from this file');
     local.set('seeded', 1);
   }
-  S = S ? repair(S) : initialState();
+  if (S) repair(S);
+  const told = await openLink();
+  S ||= initialState();
   ui.ver = S.versions[local.get('ver')] ? local.get('ver') : S.versionOrder[0];
   settled = clone(S);
   $('format').append(...styleBtns().childNodes);
   render();
   status('Saved');
+  tellLink(told);
+  addEventListener('hashchange', async () => { // the link opened in a tab where the editor already runs
+    if (!hasCv(location.hash)) return;
+    await flush();
+    const before = S, said = await openLink();
+    if (S !== before) { settled = clone(S); undos.length = 0; $('undo').disabled = true; ui.sel = null; fixUi(); render(); }
+    tellLink(said);
+  });
   navigator.storage?.persist?.().catch(() => {});
   wide.addEventListener('change', () => { ui.sel = null; closePop(); ui.zoom = null; render(); });
   addEventListener('resize', fitSheet);
