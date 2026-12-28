@@ -918,6 +918,7 @@ function scan() {
   });
   pick.click();
 }
+let pairTimer;
 const KEY_PAGE = 'https://github.com/settings/personal-access-tokens/new?name=CV%20editor&expires_in=366&contents=write';
 const site = (cfg) => (/^https/.test(location.protocol) ? location.origin + location.pathname : `https://${cfg.repo.split('/')[0].toLowerCase()}.github.io/cv-editor/`);
 function devices(cfg, when) {
@@ -927,11 +928,10 @@ function devices(cfg, when) {
     !cfg && field('Private GitHub repository', () => '', (x) => { f.repo = x; }, { free: true, placeholder: 'login/name', plain: true }),
     h('div', { class: 'btns' }, btn('Connect', () => join(f.token, f.repo), mobile ? '' : 'main'), !mobile && h('a', { class: 'link', href: KEY_PAGE, target: '_blank', rel: 'noopener noreferrer' }, 'Make a key on GitHub'))];
   if (!cfg) return enter;
-  const step = ui.open.pair || 0, go = (n) => () => { ui.open.pair = n; render(); };
+  const step = !!ui.open.pair, go = (n) => () => { clearTimeout(pairTimer); ui.open.pair = n; if (n) pairTimer = setTimeout(go(0), 120e3); render(); }; // the code does not stay on the screen
   return [h('p', { class: 'note' }, badKey ? `GitHub no longer accepts the key for ${cfg.repo}.` : `Connected to ${cfg.repo}.` + (when('synced') ? ` Last synced ${when('synced')}.` : '')),
     badKey && enter,
-    step === 1 && h('div', { class: 'pair' }, h('b', {}, '1. Open the editor on the phone'), qr(site(cfg)), h('small', {}, site(cfg)), h('div', { class: 'btns' }, btn('Next', go(2), 'main'), btn('Cancel', go(0)))),
-    step === 2 && h('div', { class: 'pair' }, h('b', {}, '2. On the phone: Menu, Scan code'), qr(pairText(cfg)), h('small', {}, 'Private: this code opens your CV.'), h('div', { class: 'btns' }, btn('Done', go(0), 'main'), btn('Back', go(1)))),
+    step && h('div', { class: 'pair' }, h('b', {}, 'Point the camera of the other device at this code'), qr(pairText(site(cfg), cfg)), h('small', {}, 'It gives access to your CV. Show it to nobody.'), h('div', { class: 'btns' }, btn('Done', go(0), 'main'))),
     !step && h('div', { class: 'btns' }, !badKey && btn('Connect another device', go(1)), !badKey && btn('Sync now', async () => { await runSync(true); render(); }), btn('Disconnect here', () => { local.del('sync'); local.del('base'); badKey = false; render(); toast('Disconnected. Your CV is still on this device.'); }))];
 }
 function menuScreen() {
@@ -961,7 +961,7 @@ function longScreen() {
 }
 function openOver(x) { if (!wide.matches && ui.sel) select(null); closePop(); hideTools(); ui.over = x; render(); $('over').scrollTop = 0; }
 function drawOver() {
-  if (ui.over !== 'menu') ui.open.pair = 0;
+  if (ui.over !== 'menu') { ui.open.pair = 0; clearTimeout(pairTimer); }
   const o = $('over'), y = o.scrollTop, x = ui.over;
   o.hidden = !x; $('veil').hidden = o.hidden;
   o.classList.toggle('sheetlong', x === 'long');
@@ -1101,6 +1101,24 @@ function keepUpdated() {
   document.addEventListener('visibilitychange', go);
 }
 
+/** Opened by the code on a connected device: connect with the key it carries. The key has already left the address. */
+async function joinByCode(key) {
+  const [, repo, token, rest] = key.match(/^([\w.-]+\/[\w.-]+)~(\w+)(~s)?$/) || [];
+  if (!token) { toast('The code was not read in full. Scan it again.'); return; }
+  toast('Connecting…', null, null, 60e3);
+  try {
+    if (dirty) await flush();
+    await connect(token, repo);
+    await runSync();
+    if (failed) throw new SyncError(badKey ? 'GitHub no longer accepts this key.' : 'Connected, but the CV has not arrived yet. It comes when the connection is back.');
+  } catch (e) { toast(e instanceof SyncError ? e.message : 'Could not connect. Scan the code again.', null, null, 12000); return; }
+  render();
+  // The code scanner of an iPhone opens a window of its own that keeps nothing in Safari.
+  const iphone = /iPhone|iPad/.test(navigator.userAgent) && !installed && !rest;
+  toast('Connected. Your CV is here.', iphone && 'Open in Safari', () => { const a = h('a', { href: `x-safari-${location.origin}${location.pathname}#key=${repo}~${token}~s` }); document.body.append(a); a.click(); a.remove(); }, iphone ? 60e3 : 6000);
+}
+const codeIn = () => { const m = location.hash.match(/^#key=(.+)/); if (m) window.history.replaceState(null, '', location.pathname + location.search); return m && m[1]; };
+
 async function start() {
   await loadFonts();
   S = await load();
@@ -1130,6 +1148,8 @@ async function start() {
   $('stage').scrollTop = +sessionStorage.getItem('cv-editor:scroll') || 0; sessionStorage.removeItem('cv-editor:scroll');
   tellLink(told);
   addEventListener('hashchange', async () => { // the link opened in a tab where the editor already runs
+    const code = codeIn();
+    if (code) { joinByCode(code); return; }
     if (!hasCv(location.hash)) return;
     await flush();
     const before = S, said = await openLink();
@@ -1182,6 +1202,8 @@ async function start() {
     try { const n = JSON.parse(e.newValue).state; if (isState(n) && !equal(n, S)) { assignDeep(S, repair(n)); fixUi(); settled = clone(S); stalePdf(); showRemote(); } } catch { /* ignore a half-written value */ }
   });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) keepUpdated();
-  scheduleSync(300);
+  const code = window.cvKey || codeIn();
+  delete window.cvKey;
+  if (code) joinByCode(code); else scheduleSync(300);
 }
 start();

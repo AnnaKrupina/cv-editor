@@ -1,10 +1,10 @@
-// Handing the connection to a second device: the first shows it as a QR code, the second takes a photo of it.
+// Handing the connection to a second device: the first shows a QR code, the camera of the second opens the editor with it.
 import qrcode from 'qrcode-generator';
 import jsQR from 'jsqr';
 
 /** Black squares on white, as an SVG path that stays sharp at any size. */
 export function qr(text) {
-  const q = qrcode(0, 'M');
+  const q = qrcode(0, 'L');
   q.addData(text); q.make();
   const n = q.getModuleCount(), edge = 4, ns = 'http://www.w3.org/2000/svg';
   let d = '';
@@ -15,8 +15,8 @@ export function qr(text) {
   return svg;
 }
 
-const SIGN = 'cv-editor-key';
-export const pairText = (cfg) => [SIGN, cfg.repo, cfg.token].join(' ');
+/** What the code says: the address of the editor, with the key in the part that browsers do not send anywhere. */
+export const pairText = (site, cfg) => `${site}#key=${cfg.repo}~${cfg.token}`;
 
 /** Read a photo of the code. Returns { repo, token }, or null when there is no such code in it. */
 export async function readPair(file) {
@@ -30,8 +30,8 @@ export async function readPair(file) {
       const g = c.getContext('2d', { willReadFrequently: true });
       g.drawImage(img, 0, 0, c.width, c.height);
       const hit = jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
-      const [sign, repo, token] = (hit?.data || '').split(' ');
-      if (sign === SIGN && token) return { repo, token };
+      const [, repo, token] = (hit?.data || '').match(/(?:#key=|^cv-editor-key )([\w.-]+\/[\w.-]+)[~ ](\w+)/) || [];
+      if (token) return { repo, token };
       if (k === 1) break;
     }
     return null;
