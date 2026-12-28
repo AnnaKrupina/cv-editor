@@ -21,5 +21,6 @@ export function palette(chosen) {
   const side = isColour(chosen?.side) ? chosen.side : COLOURS.side[0], accent = isColour(chosen?.accent) ? chosen.accent : COLOURS.accent[0];
   let text = contrast('#ffffff', side) >= contrast(INK, side) ? '#ffffff' : INK;
   if (contrast(text, side) < 4.5) text = '#000000';
-  return { '--dark': side, '--on': text, '--onmut': lift(mix(text, side, 0.14), side, text, 4.5), '--accent': lift(accent, '#ffffff', INK, 1.7), '--acc': accent === COLOURS.accent[0] ? '#9a5200' : lift(accent, '#ffffff', '#000000', 4.8), '--onacc': lift(accent, side, text, 4.8) };
+  const plain = accent === COLOURS.accent[0], strong = lift(accent, '#ffffff', '#000000', 4.8); // until another accent is chosen, headings stay black and white
+  return { '--dark': side, '--on': text, '--onmut': lift(mix(text, side, 0.14), side, text, 4.5), '--accent': lift(accent, '#ffffff', INK, 1.7), '--acc': plain ? INK : strong, '--org': plain ? '#44557a' : strong, '--onlnk': text === '#ffffff' ? lift('#9cc2ff', side, text, 4.8) : lift('#0b57d0', side, text, 4.8), '--onacc': plain ? text : lift(accent, side, text, 4.8) };
 }

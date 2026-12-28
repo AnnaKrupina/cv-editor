@@ -2,6 +2,7 @@ import {
   HAS_DATES, HAS_PLACE, RODO, SIDE, SECTION_TITLES, TYPES, TYPE_UI, assignDeep, clone, equal, hasEntries, initialState, isState, merge,
   newItem, orderedItems, other, repair, uid, value, wrongLang,
 } from './model.js';
+import { ICONS } from './icons.js';
 import { KeyError, STATE_KEY, SyncError, connect, disconnect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
 import { makeWord } from './word.js';
@@ -135,9 +136,10 @@ function plainText(get, set, ph, cls = '', o = {}) {
   const el = h(o.tag || 'div', { class: 'ed ' + cls, 'data-ph': ph, role: 'textbox', 'aria-label': ph, lang: o.lang, spellcheck: true, 'data-href': o.href });
   el.setAttribute('contenteditable', 'plaintext-only');
   if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
-  const shown = () => tie(o.join ? get().split('\n').map((x) => x.trim()).filter(Boolean).join(o.join) : get());
+  const shown = () => o.rest && document.activeElement !== el ? tie(o.rest()) : tie(o.join ? get().split('\n').map((x) => x.trim()).filter(Boolean).join(o.join) : get());
   el.textContent = shown();
   el.reload = () => { if (untie(el.textContent) !== untie(shown())) el.textContent = shown(); };
+  if (o.rest) el.addEventListener('focus', () => { const t = shown(); if (el.textContent !== t) { el.textContent = t; caretEnd(el); fitSheet(); } });
   el.addEventListener('blur', () => { if (el.textContent !== shown()) { el.textContent = shown(); fitSheet(); } });
   el.addEventListener('beforeinput', (e) => { if (/^insert(Paragraph|LineBreak)$/.test(e.inputType)) { e.preventDefault(); const sec = el.classList.contains('h') && el.closest('.sec').dataset.sec; if (sec && types().includes(sec)) { const id = shownIn(sec)[0]; if (id) { select({ kind: 'item', id }); writeIn({ kind: 'item', id }); } else addItem(sec); return; } const all = [...el.closest('#paper, #zoom, #pop')?.querySelectorAll('.ed') || []].filter((x) => x.offsetParent); (all[all.indexOf(el) + 1] || el).focus(); } });
   el.addEventListener('paste', (e) => { e.preventDefault(); const link = o.entry && !getSelection().isCollapsed && address(e.clipboardData.getData('text/plain')); if (link) { seal(); S.items[o.entry].link = link; touch(); drawAll(); return; } document.execCommand('insertText', false, tidy(e.clipboardData.getData('text/plain').replace(/\s*\n\s*/g, ' '))); });
@@ -228,7 +230,7 @@ function pick(w) {
   getSelection().setBaseAndExtent(...at(w.from), ...at(w.to));
 }
 /** Where the link of an entry shows: on chosen words of its text, else on the company, else on the title. */
-const linkAt = (id) => { const it = S.items[id], u = it.link.trim(); return !u ? '' : value(it, id, ver(), 'text').includes('](' + url(u) + ')') ? 'text' : value(it, id, ver(), 'org').trim() ? 'org' : 'title'; };
+const linkAt = (id) => { const it = S.items[id], u = it.link.trim(); return !u ? '' : value(it, id, ver(), 'text').includes('](' + url(u) + ')') ? 'text' : 'own'; };
 const LINKED = (id) => !['languages', 'skills'].includes(S.items[id]?.type);
 /** Link the chosen words; with none chosen, the entry the cursor or the pointer is in. */
 function openLinkCard(id) {
@@ -471,6 +473,24 @@ const shortUrl = (s, room) => {
   return parts[0] + '/…' + (parts.length > 2 && last && parts[0].length + last.length <= room + 9 ? '/' + last : '');
 };
 const bare = (s) => s.trim().replace(/^https?:\/\/(www\.)?/, '').replace(/([^-])\/$/, '$1'); // an address ending in a hyphen keeps its slash, or the next line is read as its continuation
+/** A profile shows as the name of its site, linked: nobody has to copy an address. Any other address stays as it is. */
+const SITES = { 'linkedin.com': 'LinkedIn', 'lnkd.in': 'LinkedIn', 'huggingface.co': 'Hugging Face', 'github.com': 'GitHub', 'gitlab.com': 'GitLab', 'kaggle.com': 'Kaggle', 'medium.com': 'Medium', 'behance.net': 'Behance', 'dribbble.com': 'Dribbble', 'youtube.com': 'YouTube', 'scholar.google.com': 'Google Scholar', 'orcid.org': 'ORCID', 'stackoverflow.com': 'Stack Overflow', 'x.com': 'X', 'instagram.com': 'Instagram', 'facebook.com': 'Facebook', 't.me': 'Telegram' };
+const siteOf = (s) => { const host = bare(s).split(/[/?#]/)[0].toLowerCase(), key = Object.keys(SITES).find((k) => host === k || host.endsWith('.' + k)); return SITES[key]; };
+const siteName = (s) => siteOf(s) || bare(s);
+/** The sign of a site, or a chain for a site without one. */
+const siteIcon = (s) => (siteOf(s) || 'link').replace(/ /g, '').toLowerCase();
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'ico'); svg.setAttribute('aria-hidden', 'true'); svg.dataset.icon = name;
+  p.setAttribute('d', ICONS[name]); p.setAttribute('fill', 'currentColor'); svg.append(p);
+  return svg;
+}
+const linkList = () => S.profile.links.split('\n').filter((x) => x.trim());
+/** Phone, email, links and city in this version's order; what it does not list yet goes last. */
+function contactIds() {
+  const all = ['phone', 'email', ...linkList(), 'city'], listed = (ver().order.contact || []).filter((x) => all.includes(x));
+  return [...listed, ...all.filter((x) => !listed.includes(x))];
+}
 const phone = (s) => { const d = s.replace(/[^\d+]/g, ''), m = d.match(/^(?:\+?48)?(\d{3})(\d{3})(\d{3})$/); return m ? (d.length > 9 ? '+48 ' : '') + m.slice(1).join(' ') : s.trim(); };
 const nb = (s) => s.replace(/ /g, '\u00a0');
 const kindOf = (sec) => (sec.startsWith('own-') ? 'other' : sec); // a section of one's own works like "Other"
@@ -521,10 +541,12 @@ function section(sec, edit) {
   const v = ver(), L = v.lang, side = SIDE.has(sec);
   const T = (get, set, ph, cls, o = {}) => (edit ? plainText(get, set, ph, cls, { lang: L, ...o }) : h('div', { class: cls, 'data-href': o.href }, tie(get())));
   const R = (get, set, ph, cls = '') => (edit ? richText(get, set, ph, cls, { lang: L }) : h('ul', { class: 'rich ' + cls }, get().split('\n').map((l) => l.replace(/^\s*[-–•]\s+/, '')).filter((l) => l.trim()).map((l) => h('li', {}, styled(tie(l))))));
-  const unit = (sel, cls, kind, ...kids) => h('div', { class: `unit ${cls}${edit && same(ui.sel, sel) ? ' sel' : ''}`, 'data-sel': key(sel), 'data-unit': kind, 'data-drag': kind === 'entry' ? sel.id : undefined, onfocusin: () => edit && select(sel) }, kids);
+  const unit = (sel, cls, kind, ...kids) => h('div', { class: `unit ${cls}${edit && same(ui.sel, sel) ? ' sel' : ''}`, 'data-sel': key(sel), 'data-unit': kind, 'data-drag': kind === 'entry' || kind === 'row' ? sel.id : undefined, onfocusin: () => edit && select(sel) }, kids);
   const when = (id) => HAS_DATES.has(kindOf(S.items[id].type)) && T(() => (S.items[id] ? dates(S.items[id], ver().lang) : ''), (x) => Object.assign(S.items[id], readDates(x)), L === 'pl' ? 'MM.RRRR – obecnie' : 'MM.YYYY – present', 'when opt', { dates: true });
-  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id, href: linkAt(id) === 'org' && url(S.items[id].link) }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
-  const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id, href: linkAt(id) === 'title' && url(S.items[id].link) });
+  const org = (id) => { const ph = TYPE_UI[kindOf(S.items[id].type)][2]; return ph && h('div', { class: 'orgline' }, T(...bind(id, 'org'), ph, 'org opt', { entry: id }), live('span', 'place', () => (S.items[id] ? tie(value(S.items[id], id, ver(), 'place').trim()) : ''))); };
+  const name = (id) => T(...bind(id, 'title'), TYPE_UI[kindOf(S.items[id].type)][1], 't opt', { entry: id });
+  // The link closes the text of an entry and says where it goes: the sign and the name of the site.
+  const goes = (id) => linkAt(id) === 'own' && (wide.matches || !edit) && h('span', { class: 'goes' + (edit ? ' tap' : ''), onclick: (e) => { if (edit && wide.matches) { e.stopPropagation(); openLinkCard(id); } } }, icon(siteIcon(S.items[id].link)), h('span', { class: 'to', 'data-href': url(S.items[id].link) }, siteOf(S.items[id].link) || siteName(S.items[id].link).split('/')[0]));
   const web = (id) => { // the address of an entry is edited here on the phone; on a computer the panel beside the entry has it
     if (!LINKED(id)) return null;
     const u = S.items[id].link.trim(), open = (e) => { if (!edit) return; e.stopPropagation(); openPop({ kind: 'link', id }, e.currentTarget.getBoundingClientRect()); };
@@ -532,18 +554,39 @@ function section(sec, edit) {
   };
   const text = (id, cls) => R(...bind(id, 'text'), { skills: 'Skill', experience: 'What you did', projects: 'What you did' }[S.items[id].type] || 'Details', cls + ' opt');
   // The title alone, then where, then when, then what was done.
+  const closed = (id) => { const body = text(id, side ? '' : 'dots'), go = goes(id); return go ? h('div', { class: 'flow' }, body, ' ', go) : body; };
   const draw = sec === 'languages' ? (id) => [name(id), T(...bind(id, 'text'), 'Level', 'val opt')]
-    : (id) => [name(id), h('div', { class: 'meta' }, sec === 'certificates' ? [when(id), org(id)] : [org(id), when(id)]), web(id), text(id, side ? '' : 'dots')];
+    : (id) => [name(id), h('div', { class: 'meta' }, sec === 'certificates' ? [when(id), org(id)] : [org(id), when(id)]), web(id), closed(id)];
   let body;
   if (sec === 'contact') {
-    const rows = [[() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')], [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()], [city, (x) => { remember('', 'city'); ver().city = x; }, 'City']];
-    const links = S.profile.links.split('\n').filter((x) => x.trim());
-    if (ui.newLink) links.push('');
-    links.forEach((_, i) => rows.push([() => links[i], (x) => { links[i] = x; S.profile.links = links.filter((l) => l.trim()).join('\n'); }, 'Link', bare, url]));
-    body = unit({ kind: 'contact' }, 'rows', 'entry', rows.filter(([get]) => edit || get().trim()).map(([get, set, ph, show, href]) => T(() => (show ? show(get()) : get()), set, ph, 'val opt', { href: href && get().trim() ? href(get()) : undefined })));
+    const ids = contactIds(); if (ui.newLink) ids.push('');
+    const row = (id, i) => {
+      let now = id; // the address while it is being changed
+      const setLink = (x) => {
+        const old = now, list = linkList(), at = list.indexOf(old); now = x.replace(/\n/g, ' ').trim();
+        if (at < 0) list.push(now); else list[at] = now;
+        S.profile.links = list.filter((l) => l).join('\n');
+        if (old) for (const w of Object.values(S.versions)) if (w.order.contact) w.order.contact = w.order.contact.map((l) => (l === old ? now : l)).filter(Boolean);
+      };
+      const [get, set, ph, show, href, rest] = {
+        phone: [() => S.profile.phone, (x) => { S.profile.phone = x; }, 'Phone', phone, (x) => 'tel:' + x.replace(/[^\d+]/g, '')],
+        email: [() => S.profile.email, (x) => { S.profile.email = x; }, 'Email', null, (x) => 'mailto:' + x.trim()],
+        city: [city, (x) => { remember('', 'city'); ver().city = x; }, 'City'],
+      }[id] || [() => now, setLink, 'Link', edit ? bare : siteName, url, edit && wide.matches && (() => (now ? siteName(now) : ''))];
+      if (!edit && !get().trim()) return null;
+      const u = unit({ kind: 'contact', id }, 'row', 'row', icon(ICONS[id] && !linkList().includes(id) ? id : siteIcon(id)), T(() => (show ? show(get()) : get()), set, ph, 'val opt', { rest: rest || undefined, href: href && get().trim() ? href(get()) : undefined }),
+        edit && !wide.matches && id && h('span', { class: 'updown', 'data-ui': true }, btn('↑', () => moveContact(id, -1), '', { 'aria-label': 'Move up', disabled: !i }), btn('↓', () => moveContact(id, 1), '', { 'aria-label': 'Move down', disabled: i === contactIds().length - 1 })));
+      if (!id) u.classList.add('sel'); // a new link shows its empty line
+      const val = u.querySelector('.val');
+      if (edit && !['phone', 'email', 'city'].includes(id)) val.addEventListener('blur', () => { if (now) val.dataset.href = url(now); else delete val.dataset.href; u.querySelector('.ico').replaceWith(icon(siteIcon(now))); });
+      u.token = () => (['phone', 'email', 'city'].includes(id) ? id : now);
+      return u;
+    };
+    body = h('div', { class: 'rows' }, ids.map(row), edit && wide.matches && h('button', { type: 'button', class: 'addlink', 'data-ui': true, onclick: (e) => { e.stopPropagation(); addLink(); } }, '+ Add link'));
   } else if (sec === 'summary') return h('section', { class: 'sec summary inmain', 'data-sec': sec }, unit({ kind: 'summary' }, 'about', 'entry', R(() => ver().summary, (x) => { remember('', 'summary'); ver().summary = x; }, 'Two or three sentences about you', 'para')));
   else body = h('div', { class: 'items ' + sec, 'data-list': sec }, shownIn(sec).map((id) => unit({ kind: 'item', id }, 'entry', 'entry', draw(id))), !shownIn(sec).length && h('button', { type: 'button', class: 'addhere', 'data-ui': true, onclick: (e) => { e.stopPropagation(); addTo(sec, wide.matches && e.currentTarget.getBoundingClientRect()); } }, '+ Add'));
-  const head = unit({ kind: 'section', sec }, 'mh', 'heading', T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec] || ownTitle(sec), 'h'));
+  // A phone number and an email need no heading on the sheet; opened on the phone, the section keeps its name.
+  const head = !(sec === 'contact' && (!edit || wide.matches)) && unit({ kind: 'section', sec }, 'mh', 'heading', T(() => secTitle(sec), (x) => { ver().titles[sec] = x; }, SECTION_TITLES[L][sec] || ownTitle(sec), 'h'));
   return h('section', { class: 'sec ' + (side || sec === 'contact' ? 'inside' : 'inmain'), 'data-sec': sec, 'data-drag': sec === 'contact' ? undefined : sec }, head, body);
 }
 /** Name and role. */
@@ -750,6 +793,12 @@ const hiddenIn = (sec) => orderedItems(S, ver(), sec).filter((id) => !ver().show
 /** Add to a section: straight away, or with the hidden entries to choose from. */
 function addTo(sec, at) { if (hiddenIn(sec).length && at) openPop({ kind: 'add', sec }, at); else addItem(sec); }
 function setOrder(sec, ids) { ver().order[sec] = [...ids, ...orderedItems(S, ver(), sec).filter((x) => !ids.includes(x))]; }
+function moveContact(id, d) {
+  const ids = contactIds(), i = ids.indexOf(id);
+  if (!ids[i + d]) return;
+  [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+  ver().order.contact = ids; touch(); render();
+}
 function moveItem(id, d) {
   const sec = home(id), ids = shownIn(sec), i = ids.indexOf(id);
   if (!ids[i + d]) return;
@@ -768,7 +817,7 @@ function showTools(u) {
   const [kind, id] = u.dataset.sel.split(/-(.*)/s), sec = u.closest('.sec')?.dataset.sec, box = $('tools');
   const at = (e) => e.currentTarget.getBoundingClientRect();
   const kids = kind === 'item' ? [dragger(u), btn('Hide', () => hideItem(id)), LINKED(id) && btn('Link', () => openLinkCard(id), '', { onpointerdown: keepFocus, onmousedown: keepFocus }), btn('More', (e) => openPop({ kind: 'item', id }, at(e)))].filter(Boolean)
-    : sec === 'contact' ? [btn('Add link', addLink)]
+    : sec === 'contact' ? [u.dataset.unit === 'row' && dragger(u), btn('Add link', addLink)].filter(Boolean)
       : kind === 'summary' ? [btn('Hide', () => hideSection('summary'))]
         : kind === 'section' ? [dragger(u.closest('.sec')), btn('Add', (e) => addTo(sec, at(e))), btn('Hide', () => hideSection(sec))] : null;
   if (!kids) return;
@@ -800,15 +849,15 @@ function dragger(el) {
   const rows = () => [...el.parentElement.children].filter((x) => x.dataset.drag);
   const done = () => {
     const ids = rows().map((x) => x.dataset.drag);
-    if (column === null) setOrder(home(el.dataset.drag), ids); else setSections([...ver().sections.filter((s) => SIDE.has(s) !== column && s !== 'summary'), ...ids]);
+    if (el.token) ver().order.contact = rows().map((x) => x.token()).filter(Boolean); else if (column === null) setOrder(home(el.dataset.drag), ids); else setSections([...ver().sections.filter((s) => SIDE.has(s) !== column && s !== 'summary'), ...ids]);
     touch(); render();
   };
   g.addEventListener('keydown', (e) => {
     const d = { ArrowUp: -1, ArrowDown: 1 }[e.key], all = rows(), to = all[all.indexOf(el) + d];
     if (!to) return;
     e.preventDefault(); if (d < 0) to.before(el); else to.after(el);
-    const id = el.dataset.drag; done();
-    const again = document.querySelector(`#paper [data-drag="${id}"]`); showTools(again.classList.contains('sec') ? again.querySelector('.unit') : again); $('tools').querySelector('.grip').focus();
+    const id = el.token ? el.token() : el.dataset.drag; done();
+    const again = document.querySelector(`#paper [data-drag="${CSS.escape(id)}"]`); showTools(again.classList.contains('sec') ? again.querySelector('.unit') : again); $('tools').querySelector('.grip').focus();
   });
   g.addEventListener('pointerdown', (e) => {
     if (e.button) return;
@@ -918,7 +967,7 @@ function drawZoom() {
   else if (sec === 'rodo') body = h('div', { class: 'plain' }, h('h2', {}, 'Consent'), nodes(details({ kind: sec })));
   else {
     body = section(sec, true);
-    if (sec === 'contact') { body.append(btn('Add link', addLink, 'quiet')); } else {
+    if (sec === 'contact') { body.append(btn('Add link', addLink, 'weblink')); } else {
       if (sec === 'summary') body.prepend(h('h2', {}, SECTION_TITLES[ver().lang].summary));
       if (list) body.querySelectorAll('.unit.entry').forEach((u) => u.append(btn('⋯', () => openPop({ kind: 'item', id: u.dataset.drag }), 'dots3', { 'aria-label': 'Options' })));
       body.append(...(list ? hiddenIn(sec) : []).map((id) => h('div', { class: 'away' }, h('span', {}, itemName(id)), btn('Show', () => showItem(id)))), btn('Hide this section', () => hideSection(sec), 'quiet'));

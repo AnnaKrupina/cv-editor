@@ -1,4 +1,5 @@
 // The CV as a picture, drawn from the same measured lines as the PDF.
+import { ICONS } from './icons.js';
 import { A4, lines } from './pdf.js';
 
 const WIDTH = 2480; // A4 at 300 dpi
@@ -13,6 +14,11 @@ export function makeImage(sheet, tall) {
   if (img) {
     const b = img.getBoundingClientRect(), r = (b.width * k) / 2;
     g.save(); g.beginPath(); g.arc(X(b.left) + r, Y(b.top) + r, r, 0, 7); g.clip(); g.drawImage(img, X(b.left), Y(b.top), 2 * r, 2 * r); g.restore();
+  }
+  for (const e of sheet.querySelectorAll('.ico')) {
+    const b = e.getBoundingClientRect(), s = (b.width * k) / 24;
+    if (!s) continue;
+    g.save(); g.translate(X(b.left), Y(b.top)); g.scale(s, s); g.fillStyle = getComputedStyle(e).color; g.fill(new Path2D(ICONS[e.dataset.icon])); g.restore();
   }
   const z = base.width / A4.w;
   g.textBaseline = 'alphabetic';

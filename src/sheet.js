@@ -50,7 +50,7 @@ export function layout(paper, onePage) {
     const col = paper.querySelector(name), units = [...col.querySelectorAll('[data-unit]')];
     const set = (fs, k) => { col.style.setProperty('--fs', fs + 'pt'); col.style.setProperty('--k', k.toFixed(3)); };
     units.forEach((u) => { u.style.marginTop = ''; u.classList.remove('over', 'wide'); });
-    const limit = A4.h - (name === '.main' && clause ? clause.offsetHeight + 21 + 9 : 26);
+    const limit = A4.h - (name === '.main' && clause ? clause.offsetHeight + 19 + 8 : 26);
     /** Move a block down to a height on the paper. Twice, as its margin may first have to outgrow a neighbour's. */
     const drop = (u, y) => { for (let i = 0; i < 2; i++) u.style.marginTop = parseFloat(getComputedStyle(u).marginTop) + (y - top(u)) + 'px'; };
     const end = () => Math.max(0, ...units.map(bottom));

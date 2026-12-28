@@ -6,13 +6,12 @@ import regular from './fonts/Regular.ttf';
 import semibold from './fonts/SemiBold.ttf';
 import fallback from './fonts/Fallback.ttf';
 import bold from './fonts/Bold.ttf';
+import { ICONS } from './icons.js';
 import italic from './fonts/It.ttf';
 import boldItalic from './fonts/BoldIt.ttf';
-import headSemi from './fonts/HeadSemiBold.ttf';
-import headBold from './fonts/HeadBold.ttf';
 
 // F is a second typeface for the signs Figtree lacks: arrows and Cyrillic.
-export const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [semibold, '600', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'], HM: [headSemi, '600', 'normal', 'SheetHead'], HB: [headBold, '700', 'normal', 'SheetHead'] };
+export const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [semibold, '600', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
 export const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const PT = 0.75; // CSS px to points
 export const A4 = { w: 595.28 / PT, h: 841.89 / PT };
@@ -78,6 +77,15 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   doc.setTitle(title); doc.setAuthor(author); doc.setLanguage(lang); doc.setCreator('CV editor');
   const all = lines(sheet).map((l) => [rank(l.box), l]).sort((a, b) => a[0] - b[0]).map((x) => x[1]), base = sheet.getBoundingClientRect(), z = base.width / A4.w;
   const X = (x) => ((x - base.left) / z) * PT;
+  // A language and its level stand apart but are one line: spaces between them keep readers of the text from splitting it.
+  for (let i = all.length - 1; i > 0; i--) {
+    const l = all[i], prev = all[i - 1], entry = l.box.closest('.languages .entry');
+    if (!entry || !entry.contains(prev.box) || l.box === prev.box || Math.abs(prev.top - l.top) > 2) continue;
+    const r = document.createRange(), step = parseFloat(getComputedStyle(l.box).fontSize) * z * 0.27;
+    r.selectNodeContents(prev.box);
+    for (let x = r.getBoundingClientRect().right; x < l.spans[0].x - step / 2; x += step) prev.spans.push({ text: ' ', x });
+    prev.spans.push(...l.spans); all.splice(i, 1);
+  }
   const page = Array.from({ length: pages }, () => doc.addPage([A4.w * PT, A4.h * PT]));
   const where = (top) => { const y = (top - base.top) / z, i = Math.min(pages - 1, Math.max(0, Math.floor(y / period))); return [page[i], (A4.h - (y - i * period)) * PT]; };
   const fonts = {};
@@ -94,10 +102,14 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     p.drawImage(await doc.embedJpg(img.src), { x: cx - r, y: cy - r, width: 2 * r, height: 2 * r });
     p.pushOperators(popGraphicsState());
   }
+  for (const e of sheet.querySelectorAll('.ico')) {
+    const b = e.getBoundingClientRect(), [p, y] = where(b.top);
+    if (b.width) p.drawSvgPath(ICONS[e.dataset.icon], { x: X(b.left), y, scale: ((b.width / z) * PT) / 24, color: colour(getComputedStyle(e).color), borderWidth: 0 });
+  }
   const use = async (face) => (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
   for (const l of all) {
     const css = getComputedStyle(l.box), w = +css.fontWeight, it = css.fontStyle === 'italic';
-    const main = css.fontFamily.includes('SheetHead') ? (w >= 700 ? 'HB' : 'HM') : it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
+    const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
     const [p, top] = where(l.top), box = (await use(main)).embedder.font, y = top - ((l.height / z) * PT * box.ascent) / (box.ascent - box.descent);
     const num = (v) => PDFNumber.of(+v.toFixed(3)), op = (o, ...a) => PDFOperator.of(o, a);
     // One text run per line and typeface. Glyphs are shifted so that each word starts exactly where the screen has it.
