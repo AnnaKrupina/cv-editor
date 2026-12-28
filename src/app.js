@@ -8,9 +8,10 @@ import { fromHash, hasCv } from './link.js';
 import { pairText, qr, readPair } from './pair.js';
 import { layout } from './sheet.js';
 import { COLOURS, COLOUR_NAMES, palette } from './colours.js';
+import { adLanguage, directions, inCv, keywords } from './words.js';
 
 let S;
-// sel: the part being typed in. zoom: the section that fills a phone screen. over: 'menu' or 'long' on top. pop: small panel (laptop).
+// sel: the part being typed in. zoom: the section that fills a phone screen. over: 'menu', 'long' or 'words' on top. pop: small panel (laptop).
 const ui = { ver: null, sel: null, zoom: null, over: null, pop: null, newLink: false, open: {} };
 let fitted = { pages: 1, over: [], lines: 0, period: A4.h };
 const wide = matchMedia('(min-width: 900px)'); // the sheet is edited in place; on narrower screens a part of it opens in large type
@@ -298,7 +299,7 @@ function offer() {
 const live = (tag, cls, get, extra = {}) => { const e = h(tag, { class: cls, 'data-live': true, ...extra }); e.reload = () => { e.textContent = get(); e.classList.toggle('none', !e.textContent); }; e.reload(); return e; };
 
 /* ---------- saving and undo ---------- */
-let saveTimer, syncTimer, dirty = false, since = 0, lastSnap = 0, settled = null, burst = 0, begun = 0;
+let saveTimer, syncTimer, wordsTimer, dirty = false, since = 0, lastSnap = 0, settled = null, burst = 0, begun = 0;
 const undos = [], redos = [];
 /** Something was changed. A pause, or a few seconds of steady typing, starts a new step for Undo. */
 function touch() {
@@ -317,6 +318,7 @@ function touch() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flush, Math.max(0, Math.min(250, since + 1500 - now))); // steady typing must not put saving off
   stalePdf();
+  if (ui.over === 'words') { clearTimeout(wordsTimer); wordsTimer = setTimeout(() => { if (ui.over === 'words' && !$('over').contains(document.activeElement)) drawOver(); }, 500); }
   scheduleSync(2000);
 }
 /** What a button does is a step of its own for Undo, however soon after typing it is pressed. */
@@ -587,7 +589,7 @@ function tapped(e) {
 function fitSheet() {
   const paper = $('paper');
   if (!paper) return;
-  const room = $('stage').clientWidth - (wide.matches ? 210 : 16), z = wide.matches ? Math.max(0.75, Math.min(1.15, room / A4.w)) : room / A4.w;
+  const room = $('stage').clientWidth - (wide.matches ? ($('stage').classList.contains('beside') ? 520 : 210) : 16), z = wide.matches ? Math.max(0.75, Math.min(1.15, room / A4.w)) : room / A4.w;
   paper.style.transform = `scale(${z.toFixed(4)})`;
   // A long name, address or link gets a little smaller to stay on one line; past that it wraps.
   for (const e of paper.querySelectorAll('.name, .rows .val')) {
@@ -971,7 +973,7 @@ function versionTools(id) {
   return [
     nameField(v),
     h('div', { class: 'field' }, h('div', { class: 'lab' }, 'Language'), seg([['pl', 'Polish'], ['en', 'English']], v.lang, (l) => { if (l === v.lang) return; if (v.rodoText === RODO[v.lang]) v.rodoText = RODO[l]; v.lang = l; touch(); render(); }, 'Language')),
-    h('div', { class: 'btns' }, btn('Duplicate', () => newCv(id)), S.versionOrder.length > 1 && btn('Delete', () => deleteVersion(id), 'danger')),
+    h('div', { class: 'btns' }, btn('Keywords', () => { if (id !== ui.ver) setVersion(id); ui.open.ad = !ver().ad; ui.open.list = null; openOver('words'); }), btn('Duplicate', () => newCv(id)), S.versionOrder.length > 1 && btn('Delete', () => deleteVersion(id), 'danger')),
   ];
 }
 function versionList() {
@@ -1055,14 +1057,75 @@ function longScreen() {
     h('div', { class: 'list' }, whole.map((t) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, secTitle(t)), h('small', {}, 'Whole section')), btn('Hide', () => { ver().off[t] = true; touch(); render(); }))),
       ids.filter((id) => !whole.includes(home(id))).map((id) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, itemName(id)), h('small', {}, secTitle(home(id)))), btn('Hide', () => { delete ver().show[id]; touch(); render(); }))))];
 }
+/* ---------- keywords of a job ad ---------- */
+/** Every text this version prints, skills first, with the place it stands in. */
+function printed() {
+  const v = ver(), list = types().filter(isOn).sort((a, b) => (kindOf(b) === 'skills') - (kindOf(a) === 'skills')).flatMap((sec) => shownIn(sec).flatMap((id) => ['title', 'org', 'text'].flatMap((f) => value(S.items[id], id, v, f).split('\n').map((l) => ({ text: plain(l), sec, sel: { kind: 'item', id }, line: kindOf(sec) === 'skills' && f === 'text' })))));
+  return [{ text: plain(v.headline), sec: 'head', sel: { kind: 'head' } }, ...list, ...(v.off.summary ? [] : [{ text: plain(v.summary.replace(/\n/g, ' ')), sec: 'summary', sel: { kind: 'summary' } }])].filter((t) => t.text);
+}
+/** Bring a place of the CV into view and mark the words there for a moment. */
+let markTimer;
+function show(at, said) {
+  if (!wide.matches) { ui.over = null; render(); openZoom(at.sec); }
+  const u = document.querySelector(`${wide.matches ? '#paper' : '#zoom'} [data-sel="${key(at.sel)}"]`);
+  if (!u) return;
+  u.scrollIntoView({ block: 'center' });
+  clearTimeout(markTimer);
+  u.classList.add('found');
+  if (said && window.Highlight) {
+    const w = document.createTreeWalker(u, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { const n = w.currentNode, i = untie(n.data).indexOf(said); if (i >= 0) { const g = document.createRange(); g.setStart(n, i); g.setEnd(n, i + said.length); CSS.highlights.set('found', new window.Highlight(g)); break; } }
+  }
+  markTimer = setTimeout(() => { document.querySelectorAll('.found').forEach((e) => e.classList.remove('found')); window.CSS?.highlights?.delete('found'); }, 3500);
+}
+const opened = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const setText = (id, lines) => { ver().over[id] = { ...ver().over[id], text: lines.join('\n') }; }; // in this version only
+function addSkill(label) {
+  seal();
+  const v = ver(); let id = shownIn('skills').at(-1);
+  if (!id) { id = uid(); S.items[id] = newItem('skills'); v.show[id] = true; }
+  delete v.off.skills;
+  setText(id, [...value(S.items[id], id, v, 'text').split('\n').filter((l) => l.trim()), opened(label)]);
+  touch(); render(); removed(`${opened(label)} added to ${secTitle('skills')}.`);
+}
+function useWording(hit, label) {
+  seal();
+  const { id } = hit.at.sel;
+  setText(id, value(S.items[id], id, ver(), 'text').split('\n').map((l) => (plain(l) === hit.at.text ? opened(label) : l)));
+  touch(); render(); removed(`${hit.at.text} is now ${opened(label)}.`);
+}
+function wordsScreen() {
+  const v = ver(), ad = v.ad || '', list = ui.open.list, typing = ui.open.ad && !list;
+  const pick = seg([['', 'Job ad'], ...directions(v.lang).map((d) => [d.name, d.name])], list || '', (x) => { ui.open.list = x || null; ui.open.ad = !v.ad; render(); $('over').scrollTop = 0; }, 'Compare with');
+  pick.classList.add('wraps');
+  if (typing) {
+    const box = h('textarea', { rows: 12, 'aria-label': 'Job ad', placeholder: 'Paste the whole job ad', class: 'ad' }); box.value = ad;
+    const go = () => { const t = box.value.trim(); if (t === ad.trim() && !t) return; if (t !== ad) { seal(); if (t) v.ad = t; else delete v.ad; touch(); } ui.open.ad = !t; document.activeElement?.blur?.(); render(); $('over').scrollTop = 0; };
+    box.addEventListener('paste', () => { if (!box.value.trim()) setTimeout(go); });
+    return [pick, box, h('div', { class: 'btns' }, btn('Compare', go, 'main'), ad && btn('Cancel', () => { ui.open.ad = false; render(); }))];
+  }
+  const all = list ? directions(v.lang).find((d) => d.name === list).all : keywords(ad).all, texts = printed(), foreign = !list && adLanguage(ad) !== v.lang;
+  const found = all.map((k) => ({ k, hit: inCv(k, texts) })), title = found.find((f) => f.k.kind === 'j');
+  const group = (name, kids) => kids.length > 0 && h('section', { class: 'part' }, h('h2', {}, name), h('div', { class: 'chips' }, kids));
+  const chip = (f, act, label, cls = '') => btn(f.k.label, act, 'chip ' + cls, { 'aria-label': label });
+  const mine = found.filter((f) => f.hit?.exact), others = found.filter((f) => f.hit && !f.hit.exact), none = found.filter((f) => !f.hit && f.k.kind !== 'j');
+  return [pick,
+    !list && h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, title ? title.k.label : ad.split('\n')[0].slice(0, 90)), h('small', {}, foreign ? `The ad is in ${LANG[other(v.lang)]}, this CV is in ${LANG[v.lang]}` : title && !title.hit ? 'This job title is not in your CV' : '')), title && !title.hit && btn('Edit role', () => { ui.over = null; if (!wide.matches) openZoom('head'); else render(); document.querySelector(`${wide.matches ? '#paper' : '#zoom'} .role`)?.focus(); }), btn('Edit ad', () => { ui.open.ad = true; render(); })),
+    !all.length && h('p', { class: 'note' }, 'No keywords found in this text.'),
+    group('In your CV', mine.map((f) => chip(f, () => show(f.hit.at, f.hit.said), `Show ${f.k.label}`, 'has'))),
+    others.length > 0 && h('section', { class: 'part' }, h('h2', {}, 'Other wording in your CV'), h('div', { class: 'list' }, others.map((f) => h('div', { class: 'item' }, h('div', { class: 'grow' }, h('span', {}, f.k.label), h('small', {}, 'Your CV: ' + f.hit.said)), !foreign && !f.hit.loose && f.hit.at.line && f.hit.said === f.hit.at.text ? btn('Replace', () => useWording(f.hit, f.k.label)) : btn('Show', () => show(f.hit.at, f.hit.said)))))),
+    group('Not in your CV', none.map((f) => (['l', 'c'].includes(f.k.kind) ? h('span', { class: 'chip' }, f.k.label) : chip(f, () => addSkill(f.k.label), `Add ${f.k.label} to ${secTitle('skills')}`, 'add')))),
+  ];
+}
 function openOver(x) { if (!wide.matches && ui.sel) select(null); closePop(); hideTools(); ui.over = x; render(); $('over').scrollTop = 0; }
 function drawOver() {
   if (ui.over !== 'menu') { ui.open.pair = 0; clearTimeout(pairTimer); }
   const o = $('over'), y = o.scrollTop, x = ui.over;
-  o.hidden = !x; $('veil').hidden = o.hidden;
+  o.hidden = !x; $('veil').hidden = o.hidden || (x === 'words' && wide.matches); // the sheet stays open to work on beside the keywords
+  $('stage').classList.toggle('beside', x === 'words');
   o.classList.toggle('sheetlong', x === 'long');
   if (o.hidden) o.replaceChildren(); else {
-    o.replaceChildren(h('div', { class: 'bar' }, h('b', {}, x === 'long' ? 'Does not fit on one page' : 'Menu'), btn('Close', () => { ui.over = null; render(); })), h('div', { class: 'fields' }, nodes(x === 'long' ? longScreen() : menuScreen())));
+    o.replaceChildren(h('div', { class: 'bar' }, h('b', {}, { long: 'Does not fit on one page', words: 'Keywords' }[x] || 'Menu'), btn('Close', () => { ui.over = null; render(); })), h('div', { class: 'fields' }, nodes({ long: longScreen, words: wordsScreen }[x]?.() || menuScreen())));
     o.scrollTop = y;
   }
 }
