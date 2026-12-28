@@ -10,8 +10,8 @@ import italic from './fonts/It.ttf';
 import boldItalic from './fonts/BoldIt.ttf';
 
 // F is a second typeface for the signs Figtree lacks: arrows and Cyrillic.
-const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [semibold, '600', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
-const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+export const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [semibold, '600', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
+export const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const PT = 0.75; // CSS px to points
 export const A4 = { w: 595.28 / PT, h: 841.89 / PT };
 
@@ -38,7 +38,7 @@ export async function cropPhoto(photo) {
 const rank = (box) => (box.closest('.names') ? 0 : box.closest('[data-sec=contact]') ? 1 : box.closest('.main') ? 2 : box.closest('.side') ? 3 : 4);
 
 /** Pieces of text that sit on one line in one style: {text, spans:[{text, x}], top, height}. */
-function lines(root) {
+export function lines(root) {
   const out = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), r = document.createRange();
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const box = n.parentElement;

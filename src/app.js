@@ -4,6 +4,8 @@ import {
 } from './model.js';
 import { KeyError, STATE_KEY, SyncError, connect, disconnect, history, load, local, save, snapshot, sync } from './store.js';
 import { A4, cropPhoto, loadFonts, makePdf, missing } from './pdf.js';
+import { makeWord } from './word.js';
+import { makeImage } from './image.js';
 import { fromHash, hasCv } from './link.js';
 import { pairText, qr, readPair } from './pair.js';
 import { layout } from './sheet.js';
@@ -617,7 +619,7 @@ function stalePdf() {
 /* ---------- PDF ---------- */
 const safe = (s) => s.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/[\\/:*?"<>|\s]+/g, '_');
 /** No two versions share a file name: a later one that would adds its role, and a number only when even that is the same. */
-function pdfName() {
+function fileName(ending) {
   const taken = new Set();
   for (const id of S.versionOrder) {
     const v = S.versions[id], lang = v.lang.toUpperCase();
@@ -629,7 +631,7 @@ function pdfName() {
     if (taken.has(file.toLowerCase())) file = name(role, lang);
     for (let i = 2, base = file; taken.has(file.toLowerCase()); i++) file = base + '_' + i;
     taken.add(file.toLowerCase());
-    if (id === ui.ver) return file + '.pdf';
+    if (id === ui.ver) return `${file}.${ending}`;
   }
 }
 
@@ -637,7 +639,7 @@ function pdfName() {
 async function deliver(blob, name) {
   if (mobile && navigator.canShare) {
     for (const f of [new File([blob], name, { type: blob.type }), new File([blob], name + '.txt', { type: 'text/plain' })]) {
-      if (blob.type === 'application/pdf' && f.type !== blob.type) break;
+      if (blob.type !== 'application/json' && f.type !== blob.type) break;
       if (!navigator.canShare({ files: [f] })) continue;
       try { await navigator.share({ files: [f] }); return true; } catch (e) {
         if (e.name === 'AbortError') return false;
@@ -661,8 +663,8 @@ async function printCv() {
 }
 
 let ready = null; // a finished file waiting for a second tap, as phones allow sharing only right after a tap
-async function exportPdf(anyway) { try { await toPdf(anyway); } finally { drawSheet(); } }
-async function toPdf(anyway) {
+async function download(kind, anyway) { closePop(); try { await toFile(kind, anyway); } finally { drawSheet(); } }
+async function toFile(kind, anyway) {
   if (ui.sel && wide.matches) { document.activeElement?.blur?.(); select(null); }
   await readyPhoto();
   drawSheet(true);
@@ -670,12 +672,13 @@ async function toPdf(anyway) {
   const paper = $('paper'), v = ver(), odd = missing([...paper.querySelectorAll('.side,.main,.clause')].map((e) => e.textContent).join(''));
   if (odd.length) { toast(`These characters cannot be printed: ${odd.slice(0, 5).join(' ')}. Replace them first.`); return; }
   const foreign = Object.keys(S.items).filter((id) => v.show[id] && isOn(home(id)) && wrongLang(S.items[id], id, v));
-  if (foreign.length && anyway !== true) { toast(`Still in ${LANG[other(v.lang)]}: ${foreign.map(itemName).join(', ')}.`, 'PDF anyway', () => exportPdf(true), 12000); return; }
-  const mark = JSON.stringify([ui.ver, S]);
+  if (foreign.length && anyway !== true) { toast(`Still in ${LANG[other(v.lang)]}: ${foreign.map(itemName).join(', ')}.`, 'Download anyway', () => download(kind, true), 12000); return; }
+  const mark = JSON.stringify([kind, ui.ver, S]), about = { title: `${S.profile.name} CV`.trim(), author: S.profile.name, lang: v.lang };
   try {
-    if (ready?.mark !== mark) ready = { mark, blob: await makePdf(paper, { pages: fitted.pages, period: fitted.period, title: `${S.profile.name} CV`.trim(), author: S.profile.name, lang: v.lang }) };
-    await deliver(ready.blob, pdfName());
-  } catch (e) { console.error(e); toast('The PDF could not be made. Your text is safe.'); }
+    const make = { pdf: () => makePdf(paper, { pages: fitted.pages, period: fitted.period, ...about }), docx: () => makeWord(paper, about), png: () => makeImage(paper, paper.offsetHeight) }[kind];
+    if (ready?.mark !== mark) ready = { mark, blob: await make() };
+    await deliver(ready.blob, fileName(kind));
+  } catch (e) { console.error(e); toast('The file could not be made. Your text is safe.'); }
 }
 
 /* ---------- changes to the structure ---------- */
@@ -843,6 +846,7 @@ function details(sel) {
       btn('Delete from all versions', () => { removeItem(id); ui.sel = null; closePop(); touch(); render(); removed('Deleted from all versions.'); }, 'danger'),
     ];
   }
+  if (sel.kind === 'save') return [h('div', { class: 'saves' }, btn('PDF', () => download('pdf'), 'main'), btn('Word', () => download('docx')), btn('Picture', () => download('png')))];
   if (sel.kind === 'open') return openCard();
   if (sel.kind === 'link') return linkCard(sel);
   if (sel.kind === 'versions') return versionList();
@@ -862,8 +866,9 @@ function openPop(sel, at) {
   ui.pop = sel;
   const p = $('pop'), y = p.scrollTop;
   p.hidden = false;
-  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, { photo: 'Photo', colours: 'Colours', versions: 'CV versions', version: 'CV version', new: 'New CV', open: 'Open a CV', link: 'Link', rodo: 'Consent' }[sel.kind] || (sel.kind === 'item' ? itemName(sel.id) : secTitle(sel.sec))), btn('Done', () => closePop())), ...nodes(details(sel)));
+  p.replaceChildren(h('div', { class: 'pophead' }, h('b', {}, { photo: 'Photo', colours: 'Colours', versions: 'CV versions', version: 'CV version', new: 'New CV', open: 'Open a CV', link: 'Link', save: 'Download', rodo: 'Consent' }[sel.kind] || (sel.kind === 'item' ? itemName(sel.id) : secTitle(sel.sec))), btn('Done', () => closePop())), ...nodes(details(sel)));
   p.scrollTop = y;
+  p.classList.toggle('small', sel.kind === 'save');
   p.classList.toggle('clear', sel.kind === 'colours'); // the sheet stays in view while its colours change
   if (at) { p.dataset.x = at.left; p.dataset.y = at.bottom; }
   p.style.left = p.style.top = '';
@@ -1352,7 +1357,7 @@ async function start() {
   addEventListener('beforeinput', (e) => { if (/^history(Undo|Redo)$/.test(e.inputType) && e.target.isContentEditable) { e.preventDefault(); if (e.inputType === 'historyUndo') undo(); else redo(); } else if (/^format(?!Bold|Italic)/.test(e.inputType)) e.preventDefault(); }, true);
   addEventListener('beforeprint', () => { printing = true; drawSheet(); }); addEventListener('afterprint', () => { printing = false; drawSheet(); });
   $('open').addEventListener('click', (e) => openPop({ kind: 'open' }, e.currentTarget.getBoundingClientRect()));
-  $('pdf').addEventListener('click', () => exportPdf());
+  $('pdf').addEventListener('click', (e) => { e.stopPropagation(); const b = e.currentTarget.getBoundingClientRect(); if (ui.pop?.kind === 'save') closePop(); else openPop({ kind: 'save' }, { left: b.right - 220, bottom: b.bottom }); });
   $('menu').addEventListener('click', () => openOver('menu'));
   $('long').addEventListener('click', () => openOver('long'));
   // A picture may also be dropped anywhere on the editor, or pasted.
