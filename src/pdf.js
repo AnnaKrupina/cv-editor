@@ -8,9 +8,11 @@ import fallback from './fonts/Fallback.ttf';
 import bold from './fonts/Bold.ttf';
 import italic from './fonts/It.ttf';
 import boldItalic from './fonts/BoldIt.ttf';
+import headSemi from './fonts/HeadSemiBold.ttf';
+import headBold from './fonts/HeadBold.ttf';
 
 // F is a second typeface for the signs Figtree lacks: arrows and Cyrillic.
-export const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [semibold, '600', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'] };
+export const FACES = { F: [fallback, 'normal', 'normal', 'SheetMore'], R: [regular, '400', 'normal'], M: [semibold, '600', 'normal'], B: [bold, 'bold', 'normal'], I: [italic, 'normal', 'italic'], BI: [boldItalic, 'bold', 'italic'], HM: [headSemi, '600', 'normal', 'SheetHead'], HB: [headBold, '700', 'normal', 'SheetHead'] };
 export const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const PT = 0.75; // CSS px to points
 export const A4 = { w: 595.28 / PT, h: 841.89 / PT };
@@ -95,7 +97,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
   const use = async (face) => (fonts[face] ||= await doc.embedFont(bytes(FACES[face][0]), { subset: false }));
   for (const l of all) {
     const css = getComputedStyle(l.box), w = +css.fontWeight, it = css.fontStyle === 'italic';
-    const main = it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
+    const main = css.fontFamily.includes('SheetHead') ? (w >= 700 ? 'HB' : 'HM') : it ? (w >= 600 ? 'BI' : 'I') : w >= 700 ? 'B' : w >= 600 ? 'M' : 'R', size = parseFloat(css.fontSize) * PT, c = colour(css.color);
     const [p, top] = where(l.top), box = (await use(main)).embedder.font, y = top - ((l.height / z) * PT * box.ascent) / (box.ascent - box.descent);
     const num = (v) => PDFNumber.of(+v.toFixed(3)), op = (o, ...a) => PDFOperator.of(o, a);
     // One text run per line and typeface. Glyphs are shifted so that each word starts exactly where the screen has it.
@@ -109,7 +111,7 @@ export async function makePdf(sheet, { pages, period, title, author, lang }) {
     for (const s of l.spans) {
       let text = s.text.replace(/[\s\u00a0]+/g, ' ').normalize('NFC'), want = X(s.x);
       if (css.textTransform === 'uppercase') text = text.toUpperCase();
-      for (const part of text.match(/./gsu).reduce((a, ch) => { const f = fontOf('R').hasGlyphForCodePoint(ch.codePointAt(0)) ? main : 'F'; if (a.at(-1)?.f === f) a.at(-1).t += ch; else a.push({ f, t: ch }); return a; }, [])) {
+      for (const part of text.match(/./gsu).reduce((a, ch) => { const f = fontOf(main).hasGlyphForCodePoint(ch.codePointAt(0)) ? main : 'F'; if (a.at(-1)?.f === f) a.at(-1).t += ch; else a.push({ f, t: ch }); return a; }, [])) {
         const font = await use(part.f), fk = font.embedder.font, k = 1000 / fk.unitsPerEm;
         if (run?.font !== font) { close(); run = { font, x: want, arr: PDFArray.withContext(doc.context) }; pen = want; }
         run.arr.push(PDFNumber.of(+(((pen - want) * 1000) / size).toFixed(2)));

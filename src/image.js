@@ -18,7 +18,7 @@ export function makeImage(sheet, tall) {
   g.textBaseline = 'alphabetic';
   for (const l of lines(sheet)) {
     const css = getComputedStyle(l.box), size = parseFloat(css.fontSize) * z * k;
-    g.font = `${css.fontStyle} ${css.fontWeight} ${size}px Sheet, SheetMore, sans-serif`; g.fillStyle = css.color;
+    g.font = `${css.fontStyle} ${css.fontWeight} ${size}px ${css.fontFamily}`; g.fillStyle = css.color;
     const m = g.measureText('x'), up = m.fontBoundingBoxAscent, y = Y(l.top) + (l.height * k * up) / (up + m.fontBoundingBoxDescent);
     let end = 0;
     for (const s of l.spans) { const t = s.text.replace(/\u00a0/g, ' '); g.fillText(t, X(s.x), y); end = X(s.x) + g.measureText(t.trimEnd()).width; }
